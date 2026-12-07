@@ -22,15 +22,16 @@ facilities = [
 
 time_slots = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"]
 
-# Database connection helper function (默认连本地 XAMPP，云端部署时自动读取环境变量)
+# Database connection helper function (默认连本地/TiDB 环境变量，自动启用 TLS)
 def get_db_connection():
     return pymysql.connect(
         host=os.environ.get('DB_HOST', '127.0.0.1'),
-        port=int(os.environ.get('DB_PORT', '3306')),
+        port=int(os.environ.get('DB_PORT', 4000)),
         user=os.environ.get('DB_USER', 'root'),
         password=os.environ.get('DB_PASSWORD', ''),
-        database=os.environ.get('DB_NAME', 'sibu_sports_db'),
+        database=os.environ.get('DB_NAME', 'sys'),
         charset='utf8mb4',
+        ssl={'ssl': {}},
         cursorclass=pymysql.cursors.DictCursor
     )
 

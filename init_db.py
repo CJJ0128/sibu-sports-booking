@@ -2,18 +2,19 @@ import os
 import pymysql
 
 db_host = os.environ.get('DB_HOST', '127.0.0.1')
-db_port = int(os.environ.get('DB_PORT', '3306'))
+db_port = int(os.environ.get('DB_PORT', 4000))
 db_user = os.environ.get('DB_USER', 'root')
 db_password = os.environ.get('DB_PASSWORD', '')
-db_name = os.environ.get('DB_NAME', 'sibu_sports_db')
+db_name = os.environ.get('DB_NAME', 'sys')
 
-# 连接 MySQL（先不指定具体数据库，以便自动创建库）
+# 连接 MySQL / TiDB Cloud（自动启用 TLS，先不指定具体数据库，以便自动创建库）
 conn = pymysql.connect(
     host=db_host,
     port=db_port,
     user=db_user,
     password=db_password,
     charset='utf8mb4',
+    ssl={'ssl': {}},
     cursorclass=pymysql.cursors.DictCursor
 )
 
@@ -100,7 +101,7 @@ try:
         cursor.execute("""
             INSERT INTO admins (name, email, password) 
             VALUES ('Super Admin', 'admin@mycentresibu.com', '123456')
-            ON DUPLICATE KEY UPDATE email=email
+            ON DUPLICATE KEY UPDATE name = name
         """)
 
     conn.commit()
