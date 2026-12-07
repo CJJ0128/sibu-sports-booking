@@ -5,9 +5,9 @@ db_host = os.environ.get('DB_HOST', '127.0.0.1')
 db_port = int(os.environ.get('DB_PORT', 4000))
 db_user = os.environ.get('DB_USER', 'root')
 db_password = os.environ.get('DB_PASSWORD', '')
-db_name = os.environ.get('DB_NAME', 'sys')
+db_name = os.environ.get('DB_NAME', 'test')
 
-# 连接 MySQL / TiDB Cloud（自动启用 TLS，先不指定具体数据库，以便自动创建库）
+# 连接 MySQL / TiDB Cloud（自动启用 TLS，先不指定具体数据库，以便尝试自动创建库）
 conn = pymysql.connect(
     host=db_host,
     port=db_port,
@@ -19,12 +19,15 @@ conn = pymysql.connect(
 )
 
 try:
-    with conn.cursor() as cursor:
-        # 1. 自动创建数据库
-        cursor.execute(
-            f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-        )
-        print(f"Database '{db_name}' checked/created successfully.")
+    try:
+        with conn.cursor() as cursor:
+            # 1. 尝试自动创建数据库（若无权限或库已存在，则跳过并直接使用现有库）
+            cursor.execute(
+                f"CREATE DATABASE IF NOT EXISTS `{db_name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+            )
+            print(f"Database '{db_name}' checked/created successfully.")
+    except pymysql.err.OperationalError as e:
+        print(f"Skip CREATE DATABASE for '{db_name}' ({e}), using existing database.")
 
     # 2. 切换到该数据库
     conn.select_db(db_name)
