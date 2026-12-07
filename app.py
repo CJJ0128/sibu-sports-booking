@@ -1,0 +1,566 @@
+from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response
+from datetime import datetime
+import pymysql
+import csv
+import io
+import os
+import json
+import smtplib
+from email.mime.text import MIMEText
+from email.header import Header
+
+app = Flask(__name__)
+app.secret_key = os.environ.get('SECRET_KEY', 'sibu_sports_secure_secret_key')
+
+# Facility basic definitions
+facilities = [
+    {'id': 1, 'name': 'Badminton A', 'capacity': 15},
+    {'id': 2, 'name': 'Badminton B', 'capacity': 15},
+    {'id': 3, 'name': 'Futsal Pitch', 'capacity': 10},
+    {'id': 4, 'name': 'Basketball', 'capacity': 12}
+]
+
+time_slots = ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"]
+
+# Database connection helper function (默认连本地 XAMPP，云端部署时自动读取环境变量)
+def get_db_connection():
+    return pymysql.connect(
+        host=os.environ.get('DB_HOST', '127.0.0.1'),
+        port=int(os.environ.get('DB_PORT', '3306')),
+        user=os.environ.get('DB_USER', 'root'),
+        password=os.environ.get('DB_PASSWORD', ''),
+        database=os.environ.get('DB_NAME', 'sibu_sports_db'),
+        charset='utf8mb4',
+        cursorclass=pymysql.cursors.DictCursor
+    )
+
+# Helper function to fetch system settings as a dictionary
+def get_settings():
+    settings_dict = {}
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT setting_key, setting_value FROM settings")
+            rows = cursor.fetchall()
+            for row in rows:
+                settings_dict[row['setting_key']] = row['setting_value']
+    except Exception as e:
+        print("Error fetching settings:", e)
+    finally:
+        conn.close()
+    return settings_dict
+
+# 读取后台配置的发件邮箱列表与当前激活发件箱
+def get_sender_config(settings):
+    accounts = []
+    try:
+        raw = settings.get('sender_accounts', '[]')
+        accounts = json.loads(raw) if raw else []
+    except Exception:
+        accounts = []
+    active_email = settings.get('active_sender_email', '')
+    active_acc = next((a for a in accounts if a.get('email') == active_email), None)
+    if not active_acc and accounts:
+        active_acc = accounts[0]
+        active_email = active_acc.get('email', '')
+    return accounts, active_email, active_acc
+
+# --- 【Future Work 2】自动化邮件通知辅助函数（优先使用后台选中的发件邮箱）---
+def send_notification_email(to_email, subject, body_content):
+    if not to_email or '@' not in to_email:
+        return
+    settings = get_settings()
+    _, _, active_acc = get_sender_config(settings)
+
+    smtp_host = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
+    smtp_port = int(os.environ.get('SMTP_PORT', '465'))
+
+    if active_acc and active_acc.get('email') and active_acc.get('app_password'):
+        smtp_user = active_acc['email']
+        smtp_pass = active_acc['app_password']
+    else:
+        smtp_user = os.environ.get('SMTP_USER', '')
+        smtp_pass = os.environ.get('SMTP_PASS', '')
+
+    sender_email = smtp_user if smtp_user else settings.get('notification_email', 'admin@mycentresibu.com')
+    
+    try:
+        msg = MIMEText(body_content, 'plain', 'utf-8')
+        msg['Subject'] = Header(subject, 'utf-8')
+        msg['From'] = sender_email
+        msg['To'] = to_email
+        
+        if smtp_user and smtp_pass:
+            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
+                server.login(smtp_user, smtp_pass)
+                server.sendmail(sender_email, [to_email], msg.as_string())
+            print(f"[Real Email Sent] From {sender_email} -> To {to_email}: {subject}")
+        else:
+            print(f"[Email System Simulated] Sent to {to_email}: {subject}")
+    except Exception as e:
+        print("Email dispatch note:", e)
+
+@app.route('/')
+def index():
+    settings = get_settings()
+    return render_template('index.html', facilities=facilities, time_slots=time_slots, settings=settings)
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    if request.method == 'POST':
+        email = request.form.get('email')
+        password = request.form.get('password')
+        
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT * FROM admins WHERE email = %s AND password = %s", (email, password))
+                admin = cursor.fetchone()
+                
+                if admin:
+                    session['logged_in'] = True  
+                    session['admin_email'] = admin['email']
+                    session['admin_name'] = admin['name']
+                    return redirect(url_for('admin'))
+                else:
+                    return render_template('login.html', error="Invalid admin email or password!")
+        finally:
+            conn.close()
+            
+    return render_template('login.html')
+
+@app.route('/logout')
+def logout():
+    session.clear()
+    return redirect(url_for('login'))
+
+@app.route('/admin')
+def admin():
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+
+    conn = get_db_connection()
+    booking_list = []
+    member_list = []
+    admin_list = []
+    total_bookings = 0
+    facility_stats = []
+    time_stats = []
+    settings = get_settings()
+    sender_accounts, active_sender_email, _ = get_sender_config(settings)
+
+    try:
+        with conn.cursor() as cursor:
+            # 1. Fetch all bookings for management table
+            cursor.execute("SELECT id, date, facility, time_slot, name, phone, status FROM bookings ORDER BY created_at DESC")
+            rows = cursor.fetchall()
+            for row in rows:
+                key = f"{row['date']}_{row['facility']}_{row['time_slot']}"
+                
+                # 安全自动计算价格展示：工作日 RM20，周末 RM30
+                try:
+                    d_obj = datetime.strptime(str(row['date']), '%Y-%m-%d')
+                    is_weekend = d_obj.weekday() >= 5
+                    p_val = 30.00 if is_weekend else 20.00
+                except:
+                    p_val = 20.00
+
+                booking_list.append({
+                    'key': key,
+                    'date': str(row['date']),
+                    'facility': row['facility'],
+                    'time_slot': row['time_slot'],
+                    'name': row['name'],
+                    'phone': row['phone'],
+                    'status': row['status'],
+                    'price': f"RM {p_val:.2f}"
+                })
+            
+            # 2. Get total bookings count for Usage Analysis
+            cursor.execute("SELECT COUNT(*) AS total FROM bookings")
+            total_result = cursor.fetchone()
+            total_bookings = total_result['total'] if total_result else 0
+
+            # 3. 按月份和场地分组统计
+            cursor.execute("""
+                SELECT DATE_FORMAT(date, '%Y-%m') AS month, facility, COUNT(*) AS count 
+                FROM bookings 
+                GROUP BY month, facility 
+                ORDER BY month ASC
+            """)
+            facility_stats = cursor.fetchall()
+
+            # 4. Get booking stats grouped by time slot
+            cursor.execute("SELECT time_slot, COUNT(*) AS count FROM bookings GROUP BY time_slot")
+            time_stats = cursor.fetchall()
+
+            # 5. Fetch all members from database for Member List
+            cursor.execute("SELECT id, name, email, phone, created_at FROM members ORDER BY created_at DESC")
+            member_rows = cursor.fetchall()
+            for row in member_rows:
+                member_list.append({
+                    'id': row['id'],
+                    'name': row['name'],
+                    'email': row['email'],
+                    'phone': row['phone'],
+                    'created_at': str(row['created_at'])
+                })
+
+            # 6. 获取所有管理员列表
+            cursor.execute("SELECT id, name, email, created_at FROM admins ORDER BY created_at DESC")
+            admin_rows = cursor.fetchall()
+            for row in admin_rows:
+                admin_list.append({
+                    'id': row['id'],
+                    'name': row['name'],
+                    'email': row['email'],
+                    'created_at': str(row['created_at'])
+                })
+
+    finally:
+        conn.close()
+
+    return render_template(
+        'admin.html', 
+        bookings=booking_list,
+        members=member_list,
+        admins=admin_list,
+        total_bookings=total_bookings,
+        facility_stats=facility_stats,
+        time_stats=time_stats,
+        settings=settings,
+        sender_accounts=sender_accounts,
+        active_sender_email=active_sender_email,
+        current_admin=session.get('admin_name')
+    )
+
+@app.route('/api/admin/action', methods=['POST'])
+def admin_action():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+
+    data = request.json
+    key = data.get('key')
+    action = data.get('action')
+
+    parts = key.split('_') if key and '_' in key else []
+    if len(parts) == 3:
+        date, facility, time_slot = parts[0], parts[1], parts[2]
+        conn = get_db_connection()
+        try:
+            with conn.cursor() as cursor:
+                if action == 'approve':
+                    cursor.execute(
+                        "UPDATE bookings SET status = 'booked' WHERE date = %s AND facility = %s AND time_slot = %s",
+                        (date, facility, time_slot)
+                    )
+                    conn.commit()
+                    target_email = ""
+                    try:
+                        cursor.execute(
+                            "SELECT email FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s LIMIT 1",
+                            (date, facility, time_slot)
+                        )
+                        rec = cursor.fetchone()
+                        if rec and rec.get('email'):
+                            target_email = rec['email'].strip()
+                    except Exception as e:
+                        print("Lookup customer email note:", e)
+                    if target_email and '@' in target_email:
+                        send_notification_email(target_email, "Booking Confirmed - MY Centre Sibu", f"Your booking for {facility} on {date} at {time_slot} has been approved.")
+                    return jsonify({'success': True})
+                elif action == 'reject':
+                    cursor.execute(
+                        "DELETE FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s",
+                        (date, facility, time_slot)
+                    )
+                    conn.commit()
+                    return jsonify({'success': True})
+        finally:
+            conn.close()
+            
+    return jsonify({'success': False, 'message': 'Booking not found'}), 404
+
+# --- 【Future Work 1】管理员场地封锁/维护 API ---
+@app.route('/api/admin/block', methods=['POST'])
+def admin_block_slot():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+
+    data = request.json
+    date = data.get('date')
+    facility = data.get('facility')
+    time_slot = data.get('time_slot')
+    reason = data.get('reason', 'Maintenance')
+
+    if not all([date, facility, time_slot]):
+        return jsonify({'success': False, 'message': 'Date, facility and time slot are required!'}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT id, status FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s",
+                (date, facility, time_slot)
+            )
+            existing = cursor.fetchone()
+            
+            if existing:
+                if existing['status'] == 'maintenance':
+                    cursor.execute("DELETE FROM bookings WHERE id = %s", (existing['id'],))
+                    conn.commit()
+                    return jsonify({'success': True, 'action': 'unblocked', 'message': 'Slot unblocked successfully!'})
+                else:
+                    return jsonify({'success': False, 'message': 'Slot is already booked or pending!'}), 409
+            else:
+                cursor.execute(
+                    "INSERT INTO bookings (date, facility, time_slot, name, phone, status, created_at) VALUES (%s, %s, %s, %s, 'N/A', 'maintenance', NOW())",
+                    (date, facility, time_slot, reason)
+                )
+                conn.commit()
+                return jsonify({'success': True, 'action': 'blocked', 'message': 'Slot successfully blocked for maintenance/holiday!'})
+    finally:
+        conn.close()
+
+# --- 【Future Work 3】数据导出报表 API (CSV) ---
+@app.route('/api/admin/export/csv', methods=['GET'])
+def export_csv():
+    if not session.get('logged_in'):
+        return redirect(url_for('login'))
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT date, facility, time_slot, name, phone, status, created_at FROM bookings ORDER BY created_at DESC")
+            rows = cursor.fetchall()
+            
+            output = io.StringIO()
+            writer = csv.writer(output)
+            writer.writerow(['Date', 'Facility', 'Time Slot', 'Customer Name', 'Phone', 'Status', 'Created At'])
+            
+            for r in rows:
+                writer.writerow([r['date'], r['facility'], r['time_slot'], r['name'], r['phone'], r['status'], r['created_at']])
+            
+            response = Response(output.getvalue(), mimetype='text/csv')
+            response.headers["Content-Disposition"] = "attachment; filename=booking_reports.csv"
+            return response
+    finally:
+        conn.close()
+
+# --- 会员管理 API ---
+@app.route('/api/member/add', methods=['POST'])
+def add_member():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+
+    data = request.json
+    name = data.get('name')
+    email = data.get('email')
+    phone = data.get('phone')
+
+    if not name or not phone:
+        return jsonify({'success': False, 'message': 'Name and phone are required!'}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO members (name, email, phone, created_at) VALUES (%s, %s, %s, NOW())",
+                (name, email, phone)
+            )
+            conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'success': True})
+
+@app.route('/api/member/delete', methods=['POST'])
+def delete_member():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+
+    data = request.json
+    member_id = data.get('id')
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("DELETE FROM members WHERE id = %s", (member_id,))
+            conn.commit()
+    finally:
+        conn.close()
+    return jsonify({'success': True})
+
+# --- 添加新管理员 API ---
+@app.route('/api/admin/add', methods=['POST'])
+def add_admin():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized. Please log in first.'}), 401
+
+    data = request.json
+    name = data.get('name')
+    email = data.get('email')
+    password = data.get('password')
+
+    if not name or not email or not password:
+        return jsonify({'success': False, 'message': 'All fields are required!'}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO admins (name, email, password, created_at) VALUES (%s, %s, %s, NOW())",
+                (name, email, password)
+            )
+            conn.commit()
+        return jsonify({'success': True})
+    except Exception as e:
+        return jsonify({'success': False, 'message': 'Email might already exist!'}), 400
+    finally:
+        conn.close()
+
+# --- 系统设置更新 API ---
+@app.route('/api/settings/update', methods=['POST'])
+def update_settings():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+
+    data = request.json
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            for key, value in data.items():
+                cursor.execute(
+                    "INSERT INTO settings (setting_key, setting_value) VALUES (%s, %s) ON DUPLICATE KEY UPDATE setting_value = %s",
+                    (key, value, value)
+                )
+            conn.commit()
+        return jsonify({'success': True})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+    finally:
+        conn.close()
+
+# --- 发件邮箱管理 API（添加 / 设为当前启用 / 删除）---
+@app.route('/api/settings/sender', methods=['POST'])
+def manage_sender_email():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+
+    data = request.json
+    action = data.get('action')
+    settings = get_settings()
+    accounts, active_email, _ = get_sender_config(settings)
+
+    if action == 'add':
+        label = (data.get('label') or 'Sender').strip()
+        email = (data.get('email') or '').strip()
+        app_password = (data.get('app_password') or '').replace(' ', '')
+        if not email or not app_password:
+            return jsonify({'success': False, 'message': 'Email and App Password are required!'}), 400
+        accounts = [a for a in accounts if a.get('email') != email]
+        accounts.append({'label': label, 'email': email, 'app_password': app_password})
+        active_email = email
+    elif action == 'activate':
+        email = (data.get('email') or '').strip()
+        if any(a.get('email') == email for a in accounts):
+            active_email = email
+    elif action == 'delete':
+        email = (data.get('email') or '').strip()
+        accounts = [a for a in accounts if a.get('email') != email]
+        if active_email == email:
+            active_email = accounts[0]['email'] if accounts else ''
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO settings (setting_key, setting_value) VALUES ('sender_accounts', %s) ON DUPLICATE KEY UPDATE setting_value = %s",
+                (json.dumps(accounts), json.dumps(accounts))
+            )
+            cursor.execute(
+                "INSERT INTO settings (setting_key, setting_value) VALUES ('active_sender_email', %s) ON DUPLICATE KEY UPDATE setting_value = %s",
+                (active_email, active_email)
+            )
+            if active_email:
+                cursor.execute(
+                    "INSERT INTO settings (setting_key, setting_value) VALUES ('notification_email', %s) ON DUPLICATE KEY UPDATE setting_value = %s",
+                    (active_email, active_email)
+                )
+            conn.commit()
+        return jsonify({'success': True})
+    except Exception as e:
+        return jsonify({'success': False, 'message': str(e)}), 500
+    finally:
+        conn.close()
+
+@app.route('/api/grid', methods=['GET'])
+def get_grid_data():
+    date = request.args.get('date', datetime.today().strftime('%Y-%m-%d'))
+    grid_matrix = {}
+    for slot in time_slots:
+        grid_matrix[slot] = {}
+        for f in facilities:
+            grid_matrix[slot][f['name']] = 'available'
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT facility, time_slot, status FROM bookings WHERE date = %s", (date,))
+            rows = cursor.fetchall()
+            for row in rows:
+                slot = row['time_slot']
+                facility_name = row['facility']
+                status = row['status']
+                if slot in grid_matrix and facility_name in grid_matrix[slot]:
+                    grid_matrix[slot][facility_name] = status
+    finally:
+        conn.close()
+
+    return jsonify({'date': date, 'grid': grid_matrix})
+
+@app.route('/api/book', methods=['POST'])
+def book_slot():
+    data = request.json
+    date = data.get('date')
+    facility = data.get('facility')
+    time_slot = data.get('time_slot')
+    name = data.get('name')
+    phone = data.get('phone')
+    email = (data.get('email') or '').strip()
+
+    if not all([date, facility, time_slot, name, phone]):
+        return jsonify({'success': False, 'message': 'All fields are required!'}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            cursor.execute(
+                "SELECT status FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s",
+                (date, facility, time_slot)
+            )
+            existing = cursor.fetchone()
+            if existing and existing['status'] in ['booked', 'pending', 'maintenance']:
+                return jsonify({'success': False, 'message': 'Slot is no longer available!'}), 409
+
+            try:
+                cursor.execute(
+                    "INSERT INTO bookings (date, facility, time_slot, name, email, phone, status, created_at) VALUES (%s, %s, %s, %s, %s, %s, 'pending', NOW())",
+                    (date, facility, time_slot, name, email or None, phone)
+                )
+            except Exception:
+                cursor.execute(
+                    "INSERT INTO bookings (date, facility, time_slot, name, phone, status, created_at) VALUES (%s, %s, %s, %s, %s, 'pending', NOW())",
+                    (date, facility, time_slot, name, phone)
+                )
+            conn.commit()
+            
+            # 异步触发预订成功通知邮件
+            target_recipient = email if email else "customer@mycentresibu.com"
+            send_notification_email(target_recipient, "Booking Pending Approval - MY Centre Sibu", f"Hello {name}, your booking request for {facility} on {date} at {time_slot} is pending admin approval.")
+    finally:
+        conn.close()
+
+    return jsonify({'success': True, 'message': 'Booking request submitted successfully!'})
+
+if __name__ == '__main__':
+    app.run(debug=True)
