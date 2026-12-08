@@ -125,14 +125,14 @@
                         <td><span class="badge badge-{{ item.status }}">{{ item.status }}</span></td>
                         <td>
                             {% if item.status == 'pending' %}
-                                <button class="action-btn btn-approve" onclick="handleAction('{{ item.key }}', 'approve')">Approve</button>
-                                <button class="action-btn btn-reject" onclick="handleAction('{{ item.key }}', 'reject')">Reject</button>
+                                <button class="action-btn btn-approve" onclick="handleAction('{{ item.key }}', 'approve', {{ item.id }})">Approve</button>
+                                <button class="action-btn btn-reject" onclick="handleAction('{{ item.key }}', 'reject', {{ item.id }})">Reject</button>
                             {% elif item.status == 'maintenance' %}
                                 <span style="color: #991b1b; font-size: 0.85rem; font-weight: 600;">Maintenance Block</span>
-                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'reject')">Delete</button>
+                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'reject', {{ item.id }})">Delete</button>
                             {% else %}
                                 <span style="color: #94a3b8; font-size: 0.85rem;">Confirmed</span>
-                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'reject')">Delete</button>
+                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'reject', {{ item.id }})">Delete</button>
                             {% endif %}
                         </td>
                     </tr>
@@ -385,13 +385,20 @@
         el.classList.add('active');
     }
 
-    function handleAction(key, action) {
-        if (!confirm(`Are you sure you want to ${action} this booking?`)) return;
+    function handleAction(key, action, id) {
+        let reason = "";
+        if (action === 'reject') {
+            const inputReason = prompt("Please enter the reason for rejecting this booking (will be sent via email to this customer):", "Slot already booked by an earlier request");
+            if (inputReason === null) return;
+            reason = inputReason.trim();
+        } else {
+            if (!confirm(`Are you sure you want to ${action} this booking?`)) return;
+        }
 
         fetch('/api/admin/action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ key: key, action: action })
+            body: JSON.stringify({ key: key, action: action, id: id, reason: reason })
         })
         .then(res => res.json())
         .then(data => {
