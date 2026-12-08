@@ -201,15 +201,16 @@ def admin():
                     'price': f"RM {p_val:.2f}"
                 })
             
-            # 2. Get total bookings count for Usage Analysis
-            cursor.execute("SELECT COUNT(*) AS total FROM bookings")
+            # 2. Get total bookings count for Usage Analysis (only booked)
+            cursor.execute("SELECT COUNT(*) AS total FROM bookings WHERE status = 'booked'")
             total_result = cursor.fetchone()
             total_bookings = total_result['total'] if total_result else 0
 
-            # 3. 按月份和场地分组统计
+            # 3. 按月份和场地分组统计 (only booked)
             cursor.execute("""
                 SELECT DATE_FORMAT(date, '%Y-%m') AS month, facility, COUNT(*) AS count 
                 FROM bookings 
+                WHERE status = 'booked'
                 GROUP BY month, facility 
                 ORDER BY month ASC
             """)
