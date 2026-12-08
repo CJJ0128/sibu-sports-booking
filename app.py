@@ -421,11 +421,15 @@ def export_csv():
             rows = cursor.fetchall()
             
             output = io.StringIO()
+            output.write('\ufeff')
             writer = csv.writer(output)
             writer.writerow(['Date', 'Facility', 'Time Slot', 'Customer Name', 'Phone', 'Status', 'Created At'])
             
             for r in rows:
-                writer.writerow([r['date'], r['facility'], r['time_slot'], r['name'], r['phone'], r['status'], r['created_at']])
+                created = r['created_at']
+                if isinstance(created, datetime):
+                    created = (created + timedelta(hours=8)).strftime('%Y-%m-%d %H:%M:%S')
+                writer.writerow([r['date'], r['facility'], r['time_slot'], r['name'], r['phone'], r['status'], created])
             
             response = Response(output.getvalue(), mimetype='text/csv')
             response.headers["Content-Disposition"] = "attachment; filename=booking_reports.csv"
