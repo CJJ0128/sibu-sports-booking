@@ -1,5 +1,5 @@
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, Response
-from datetime import datetime
+from datetime import datetime, timedelta
 import pymysql
 import csv
 import io
@@ -199,12 +199,15 @@ def admin():
             cursor.execute("SELECT id, name, email, phone, created_at FROM members ORDER BY created_at DESC")
             member_rows = cursor.fetchall()
             for row in member_rows:
+                created = row['created_at']
+                if isinstance(created, datetime):
+                    created = (created + timedelta(hours=8)).strftime('%Y-%m-%d %H:%M:%S')
                 member_list.append({
                     'id': row['id'],
                     'name': row['name'],
                     'email': row['email'],
                     'phone': row['phone'],
-                    'created_at': str(row['created_at'])
+                    'created_at': str(created)
                 })
 
             # 6. 获取所有管理员列表
