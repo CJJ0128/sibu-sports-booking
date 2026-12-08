@@ -15,7 +15,7 @@ app.secret_key = os.environ.get('SECRET_KEY', 'sibu_sports_secure_secret_key')
 facilities = [
     {'id': 1, 'name': 'Badminton A', 'capacity': 15},
     {'id': 2, 'name': 'Badminton B', 'capacity': 15},
-    {'id': 3, 'name': 'Futsal Pitch', 'capacity': 10},
+    {'id': 3, 'name': 'Badminton C', 'capacity': 15},
     {'id': 4, 'name': 'Basketball', 'capacity': 12}
 ]
 
