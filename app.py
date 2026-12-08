@@ -5,9 +5,8 @@ import csv
 import io
 import os
 import json
-import smtplib
-from email.mime.text import MIMEText
-from email.header import Header
+import urllib.request
+import urllib.error
 
 app = Flask(__name__)
 app.secret_key = os.environ.get('SECRET_KEY', 'sibu_sports_secure_secret_key')
@@ -66,38 +65,62 @@ def get_sender_config(settings):
         active_email = active_acc.get('email', '')
     return accounts, active_email, active_acc
 
-# --- 【Future Work 2】自动化邮件通知辅助函数（优先使用后台选中的发件邮箱）---
+# --- 自动化邮件通知辅助函数（通过 Brevo HTTPS API 发送，绕开 Render SMTP 端口限制）---
 def send_notification_email(to_email, subject, body_content):
     if not to_email or '@' not in to_email:
         return
     settings = get_settings()
     _, _, active_acc = get_sender_config(settings)
 
-    smtp_host = os.environ.get('SMTP_HOST', 'smtp.gmail.com')
-    smtp_port = int(os.environ.get('SMTP_PORT', '465'))
+    api_key = os.environ.get('BREVO_API_KEY', '').strip()
+    sender_email = (
+        os.environ.get('BREVO_SENDER_EMAIL', '').strip()
+        or (active_acc.get('email', '').strip() if active_acc else '')
+        or settings.get('notification_email', '').strip()
+        or 'chiajongjin@gmail.com'
+    )
+    sender_name = (
+        (active_acc.get('label', '').strip() if active_acc else '')
+        or settings.get('centre_name', '').strip()
+        or 'MY Centre Sibu'
+    )
 
-    if active_acc and active_acc.get('email') and active_acc.get('app_password'):
-        smtp_user = active_acc['email']
-        smtp_pass = active_acc['app_password']
-    else:
-        smtp_user = os.environ.get('SMTP_USER', '')
-        smtp_pass = os.environ.get('SMTP_PASS', '')
+    if not api_key:
+        print(f"[Email System Simulated - BREVO_API_KEY missing] To {to_email}: {subject}")
+        return
 
-    sender_email = smtp_user if smtp_user else settings.get('notification_email', 'admin@mycentresibu.com')
-    
+    payload = {
+        "sender": {
+            "name": sender_name,
+            "email": sender_email
+        },
+        "to": [
+            {
+                "email": to_email
+            }
+        ],
+        "subject": subject,
+        "textContent": body_content
+    }
+
+    req = urllib.request.Request(
+        url="https://api.brevo.com/v3/smtp/email",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json"
+        },
+        method="POST"
+    )
+
     try:
-        msg = MIMEText(body_content, 'plain', 'utf-8')
-        msg['Subject'] = Header(subject, 'utf-8')
-        msg['From'] = sender_email
-        msg['To'] = to_email
-        
-        if smtp_user and smtp_pass:
-            with smtplib.SMTP_SSL(smtp_host, smtp_port, timeout=10) as server:
-                server.login(smtp_user, smtp_pass)
-                server.sendmail(sender_email, [to_email], msg.as_string())
-            print(f"[Real Email Sent] From {sender_email} -> To {to_email}: {subject}")
-        else:
-            print(f"[Email System Simulated] Sent to {to_email}: {subject}")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            resp_body = resp.read().decode("utf-8", errors="ignore")
+            print(f"[Real Email Sent via Brevo] From {sender_email} -> To {to_email}: {subject} | {resp_body}")
+    except urllib.error.HTTPError as e:
+        err_body = e.read().decode("utf-8", errors="ignore")
+        print(f"Email dispatch note (HTTP {e.code}): {err_body}")
     except Exception as e:
         print("Email dispatch note:", e)
 
