@@ -65,9 +65,33 @@
         .price-display-box { background: #f8fafc; border: 1px solid #e2e8f0; padding: 12px 15px; border-radius: 12px; margin: 10px 0 15px; display: flex; justify-content: space-between; align-items: center; }
         .price-tag { font-size: 1.25rem; font-weight: 800; color: #059669; }
 
+        /* 新增：条款勾选框样式 */
+        .terms-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; margin: 10px 0 14px; font-size: 0.8rem; color: #475569; line-height: 1.45; }
+        .terms-label { display: flex; align-items: flex-start; gap: 8px; cursor: pointer; margin: 0; }
+        .terms-label input[type="checkbox"] { width: auto; margin: 2px 0 0; cursor: pointer; flex-shrink: 0; }
+
+        /* 新增：查预订状态卡片样式 */
+        .status-lookup-box { background: white; border-radius: 20px; padding: 24px 28px; margin-top: 32px; box-shadow: 0 10px 20px -5px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; }
+        .status-lookup-form { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+        .status-lookup-form input { flex: 1; min-width: 220px; margin: 0; padding: 12px 15px; }
+        .lookup-btn { padding: 12px 22px; background: var(--primary); color: white; border: none; border-radius: 12px; font-weight: 700; cursor: pointer; transition: 0.2s; }
+        .lookup-btn:hover { background: var(--accent); }
+        .lookup-results { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+        .lookup-item { display: flex; justify-content: space-between; align-items: center; background: #f8fafc; padding: 12px 16px; border-radius: 12px; border: 1px solid #e2e8f0; font-size: 0.9rem; }
+        .status-badge { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+        .status-badge.booked { background: #dcfce7; color: #166534; }
+        .status-badge.pending { background: #fef9c3; color: #854d0e; }
+        .status-badge.maintenance { background: #e2e8f0; color: #475569; }
+
+        /* 新增：底部场馆信息样式 */
+        footer { background: var(--primary); color: #e2e8f0; padding: 40px 8%; margin-top: 40px; }
+        .footer-inner { max-width: 1200px; margin: 0 auto; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 24px; }
+        .footer-title { font-size: 1.1rem; font-weight: 800; color: white; margin-bottom: 8px; }
+        .footer-meta { font-size: 0.9rem; color: #cbd5e1; line-height: 1.7; }
+
         /* 弹窗 Modal */
         .modal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.6); backdrop-filter: blur(5px); justify-content:center; align-items:center; z-index:2000; }
-        .modal-box { background:white; padding:40px; border-radius:24px; width:380px; }
+        .modal-box { background:white; padding:40px; border-radius:24px; width:380px; max-height: 90vh; overflow-y: auto; }
         input { width:100%; padding:15px; margin:10px 0; border:1px solid #ddd; border-radius:12px; box-sizing: border-box; }
         .confirm-btn { width:100%; padding:15px; background:var(--accent); color:white; border:none; border-radius:12px; font-weight:700; cursor:pointer; }
     </style>
@@ -122,6 +146,17 @@
             <tbody id="grid"></tbody>
         </table>
     </div>
+
+    <!-- 新增：顾客自助查询预订状态区块 -->
+    <div class="status-lookup-box">
+        <h3 id="lookup-title" style="margin: 0 0 6px;">Check My Booking Status</h3>
+        <p id="lookup-desc" style="margin: 0; color: #64748b; font-size: 0.9rem;">Enter your phone number or email to check your booking status for the selected date.</p>
+        <div class="status-lookup-form">
+            <input type="text" id="lookup-contact" placeholder="Phone Number or Email Address">
+            <button type="button" class="lookup-btn" id="lookup-btn" onclick="checkBookingStatus()">Check Status</button>
+        </div>
+        <div id="lookup-results" class="lookup-results"></div>
+    </div>
 </div>
 
 <!-- 预订确认弹窗 -->
@@ -143,11 +178,33 @@
         <input type="text" id="cust-name" placeholder="Full Name">
         <input type="email" id="cust-email" placeholder="Email Address (for booking confirmation)">
         <input type="tel" id="cust-phone" placeholder="Phone Number">
+
+        <!-- 新增：预订条款 / 取消与改期提示勾选框 -->
+        <div class="terms-box">
+            <label class="terms-label">
+                <input type="checkbox" id="agree-terms">
+                <span id="terms-text">Each slot is 2 hours. For cancellation or rescheduling, please contact the centre in advance.</span>
+            </label>
+        </div>
         
         <button class="confirm-btn" id="confirm-book-btn" onclick="submitBooking()">Book Now</button>
         <button id="cancel-modal-btn" onclick="closeModal()" style="width:100%; background:none; border:none; color:#94a3b8; margin-top:10px; cursor:pointer;">Cancel</button>
     </div>
 </div>
+
+<!-- 新增：前台底部场馆联系方式与营业信息 -->
+<footer>
+    <div class="footer-inner">
+        <div>
+            <div class="footer-title">{{ settings.get('centre_name', 'MY Centre Sibu') }}</div>
+            <div class="footer-meta" id="footer-tagline">Community Sports & Court Booking Centre, Sibu, Sarawak.</div>
+        </div>
+        <div class="footer-meta">
+            <div><strong id="footer-hours-label">Hours:</strong> {{ settings.get('opening_time', '08:00 AM') }} - {{ settings.get('closing_time', '10:00 PM') }}</div>
+            <div><strong id="footer-contact-label">Contact:</strong> {{ settings.get('contact_phone') or settings.get('phone') or '+60 84-XXX XXXX' }} | {{ settings.get('notification_email') or 'chiajongjin@gmail.com' }}</div>
+        </div>
+    </div>
+</footer>
 
 <script>
     const centreName = {{ settings.get('centre_name', 'MY Centre Sibu') | tojson }};
@@ -178,10 +235,24 @@
             phName: "Full Name",
             phEmail: "Email Address (for booking confirmation)",
             phPhone: "Phone Number",
+            termsText: "Each slot is 2 hours. For cancellation or rescheduling, please contact the centre in advance.",
+            agreeTermsAlert: "Please agree to the booking & rescheduling note before submitting.",
             confirmBtn: "Book Now",
             cancelBtn: "Cancel",
             missingInfo: "Please fill in both Name and Phone Number.",
-            errPrefix: "Error: "
+            errPrefix: "Error: ",
+            lookupTitle: "Check My Booking Status",
+            lookupDesc: "Enter your phone number or email to check your booking status for the selected date.",
+            phLookup: "Phone Number or Email Address",
+            lookupBtn: "Check Status",
+            lookupMissing: "Please enter your phone number or email first.",
+            lookupEmpty: "No booking records found for this date and contact.",
+            statusBooked: "Booked",
+            statusPending: "Pending Approval",
+            statusMaintenance: "Maintenance",
+            footerTagline: "Community Sports & Court Booking Centre, Sibu, Sarawak.",
+            footerHoursLabel: "Hours:",
+            footerContactLabel: "Contact:"
         },
         zh: {
             adminPortal: "管理员后台",
@@ -209,10 +280,24 @@
             phName: "姓名",
             phEmail: "电子邮箱（用于接收预约通知）",
             phPhone: "手机号码",
+            termsText: "每个时段为 2 小时；如需取消或更改时间，请提前联系场馆安排。",
+            agreeTermsAlert: "请先勾选确认预约与改期说明后再提交。",
             confirmBtn: "立即预约",
             cancelBtn: "取消",
             missingInfo: "请填写姓名和手机号码。",
-            errPrefix: "错误："
+            errPrefix: "错误：",
+            lookupTitle: "查询我的预约状态",
+            lookupDesc: "输入你下单时填写的手机号码或邮箱，查询所选日期的预约状态。",
+            phLookup: "手机号码或电子邮箱",
+            lookupBtn: "查询状态",
+            lookupMissing: "请先输入手机号码或电子邮箱。",
+            lookupEmpty: "所选日期未查到该号码或邮箱的预约记录。",
+            statusBooked: "已确认",
+            statusPending: "待审核",
+            statusMaintenance: "维护中",
+            footerTagline: "砂拉越诗巫社区运动与场地预约中心。",
+            footerHoursLabel: "营业时间：",
+            footerContactLabel: "联系方式："
         },
         ms: {
             adminPortal: "Portal Admin",
@@ -240,10 +325,24 @@
             phName: "Nama Penuh",
             phEmail: "Alamat E-mel (untuk pengesahan tempahan)",
             phPhone: "Nombor Telefon",
+            termsText: "Setiap slot adalah 2 jam. Untuk pembatalan atau penjadualan semula, sila hubungi pusat lebih awal.",
+            agreeTermsAlert: "Sila tanda kotak persetujuan tempahan sebelum meneruskan.",
             confirmBtn: "Tempah Sekarang",
             cancelBtn: "Batal",
             missingInfo: "Sila isi Nama dan Nombor Telefon.",
-            errPrefix: "Ralat: "
+            errPrefix: "Ralat: ",
+            lookupTitle: "Semak Status Tempahan Saya",
+            lookupDesc: "Masukkan nombor telefon atau e-mel untuk menyemak status tempahan pada tarikh yang dipilih.",
+            phLookup: "Nombor Telefon atau Alamat E-mel",
+            lookupBtn: "Semak Status",
+            lookupMissing: "Sila masukkan nombor telefon atau e-mel dahulu.",
+            lookupEmpty: "Tiada rekod tempahan ditemui untuk tarikh dan maklumat ini.",
+            statusBooked: "Disahkan",
+            statusPending: "Menunggu Kelulusan",
+            statusMaintenance: "Penyelenggaraan",
+            footerTagline: "Pusat Sukan & Tempahan Gelanggang Komuniti, Sibu, Sarawak.",
+            footerHoursLabel: "Waktu Operasi:",
+            footerContactLabel: "Hubungi:"
         }
     };
 
@@ -255,6 +354,13 @@
 
     function t(key) {
         return (translations[currentLang] && translations[currentLang][key]) || translations.en[key] || key;
+    }
+
+    function formatStatusBadgeText(status) {
+        if (status === 'booked') return t('statusBooked');
+        if (status === 'pending') return t('statusPending');
+        if (status === 'maintenance') return t('statusMaintenance');
+        return status || '';
     }
 
     function applyLanguage() {
@@ -276,13 +382,23 @@
         document.getElementById('date-label').innerText = t('dateLabel');
         document.getElementById('th-time').innerText = t('thTime');
 
+        document.getElementById('lookup-title').innerText = t('lookupTitle');
+        document.getElementById('lookup-desc').innerText = t('lookupDesc');
+        document.getElementById('lookup-contact').placeholder = t('phLookup');
+        document.getElementById('lookup-btn').innerText = t('lookupBtn');
+
         document.getElementById('modal-title').innerText = t('modalTitle');
         document.getElementById('price-label').innerText = t('priceLabel');
         document.getElementById('cust-name').placeholder = t('phName');
         document.getElementById('cust-email').placeholder = t('phEmail');
         document.getElementById('cust-phone').placeholder = t('phPhone');
+        document.getElementById('terms-text').innerText = t('termsText');
         document.getElementById('confirm-book-btn').innerText = t('confirmBtn');
         document.getElementById('cancel-modal-btn').innerText = t('cancelBtn');
+
+        document.getElementById('footer-tagline').innerText = t('footerTagline');
+        document.getElementById('footer-hours-label').innerText = t('footerHoursLabel');
+        document.getElementById('footer-contact-label').innerText = t('footerContactLabel');
 
         if (isModalOpen && currentSelectedTime) {
             const selectedDate = dateInput.value;
@@ -385,6 +501,7 @@
         
         document.getElementById('modal-price').innerText = `RM ${totalPrice}.00`;
         document.getElementById('rate-type-desc').innerText = rateDesc;
+        document.getElementById('agree-terms').checked = false;
 
         document.getElementById('m').style.display = 'flex';
     }
@@ -395,15 +512,53 @@
         document.getElementById('cust-name').value = '';
         document.getElementById('cust-email').value = '';
         document.getElementById('cust-phone').value = '';
+        document.getElementById('agree-terms').checked = false;
+    }
+
+    function checkBookingStatus() {
+        const contact = document.getElementById('lookup-contact').value.trim();
+        const selectedDate = dateInput.value;
+        const resultsEl = document.getElementById('lookup-results');
+
+        if (!contact) {
+            alert(t('lookupMissing'));
+            return;
+        }
+
+        fetch(`/api/booking/status?date=${encodeURIComponent(selectedDate)}&contact=${encodeURIComponent(contact)}`)
+            .then(res => res.json())
+            .then(data => {
+                resultsEl.innerHTML = '';
+                if (!data.success || !data.bookings || data.bookings.length === 0) {
+                    resultsEl.innerHTML = `<div class="lookup-item" style="color:#64748b;">${t('lookupEmpty')}</div>`;
+                    return;
+                }
+                data.bookings.forEach(item => {
+                    const badgeClass = ['booked', 'pending', 'maintenance'].includes(item.status) ? item.status : 'pending';
+                    resultsEl.innerHTML += `
+                        <div class="lookup-item">
+                            <div><strong>${item.facility}</strong> · ${item.date} · ${item.time_slot}</div>
+                            <span class="status-badge ${badgeClass}">${formatStatusBadgeText(item.status)}</span>
+                        </div>
+                    `;
+                });
+            })
+            .catch(err => console.error("Error checking booking status:", err));
     }
 
     function submitBooking() {
         const name = document.getElementById('cust-name').value.trim();
         const email = document.getElementById('cust-email').value.trim();
         const phone = document.getElementById('cust-phone').value.trim();
+        const agreed = document.getElementById('agree-terms').checked;
 
         if (!name || !phone) {
             alert(t('missingInfo'));
+            return;
+        }
+
+        if (!agreed) {
+            alert(t('agreeTermsAlert'));
             return;
         }
 
