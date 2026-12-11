@@ -34,6 +34,11 @@ def get_db_connection():
         cursorclass=pymysql.cursors.DictCursor
     )
 
+def require_admin_json():
+    if not session.get('logged_in'):
+        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    return None
+
 # Helper function to fetch system settings as a dictionary
 def get_settings():
     settings_dict = {}
@@ -265,8 +270,9 @@ def admin():
 
 @app.route('/api/admin/action', methods=['POST'])
 def admin_action():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
     data = request.json or {}
     key = data.get('key')
@@ -435,10 +441,11 @@ def admin_action():
 # --- 【Future Work 1】管理员场地封锁/维护 API ---
 @app.route('/api/admin/block', methods=['POST'])
 def admin_block_slot():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
-    data = request.json
+    data = request.json or {}
     date = data.get('date')
     facility = data.get('facility')
     time_slot = data.get('time_slot')
@@ -505,10 +512,11 @@ def export_csv():
 # --- 会员管理 API ---
 @app.route('/api/member/add', methods=['POST'])
 def add_member():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
-    data = request.json
+    data = request.json or {}
     name = data.get('name')
     email = data.get('email')
     phone = data.get('phone')
@@ -530,10 +538,11 @@ def add_member():
 
 @app.route('/api/member/delete', methods=['POST'])
 def delete_member():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
-    data = request.json
+    data = request.json or {}
     member_id = data.get('id')
 
     conn = get_db_connection()
@@ -548,10 +557,11 @@ def delete_member():
 # --- 添加新管理员 API ---
 @app.route('/api/admin/add', methods=['POST'])
 def add_admin():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized. Please log in first.'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
-    data = request.json
+    data = request.json or {}
     name = data.get('name')
     email = data.get('email')
     password = data.get('password')
@@ -576,10 +586,11 @@ def add_admin():
 # --- 系统设置更新 API ---
 @app.route('/api/settings/update', methods=['POST'])
 def update_settings():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
-    data = request.json
+    data = request.json or {}
     conn = get_db_connection()
     try:
         with conn.cursor() as cursor:
@@ -598,10 +609,11 @@ def update_settings():
 # --- 发件邮箱管理 API（添加 / 设为当前启用 / 删除）---
 @app.route('/api/settings/sender', methods=['POST'])
 def manage_sender_email():
-    if not session.get('logged_in'):
-        return jsonify({'success': False, 'message': 'Unauthorized'}), 401
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
 
-    data = request.json
+    data = request.json or {}
     action = data.get('action')
     settings = get_settings()
     accounts, active_email, _ = get_sender_config(settings)
@@ -677,7 +689,7 @@ def get_grid_data():
 @app.route('/api/booking/status', methods=['GET'])
 def check_booking_status():
     contact = (request.args.get('contact') or '').strip()
-    date = (request.args.get('date') or datetime.today().strftime('%Y-%m-%d')).strip()
+    date = (request.args.get('date') or '').strip()
 
     if not contact:
         return jsonify({'success': False, 'message': 'Phone or email is required'}), 400
@@ -686,26 +698,48 @@ def check_booking_status():
     results = []
     try:
         with conn.cursor() as cursor:
-            try:
-                cursor.execute(
-                    """
-                    SELECT date, facility, time_slot, status
-                    FROM bookings
-                    WHERE date = %s AND (phone = %s OR LOWER(email) = LOWER(%s))
-                    ORDER BY time_slot ASC
-                    """,
-                    (date, contact, contact)
-                )
-            except Exception:
-                cursor.execute(
-                    """
-                    SELECT date, facility, time_slot, status
-                    FROM bookings
-                    WHERE date = %s AND phone = %s
-                    ORDER BY time_slot ASC
-                    """,
-                    (date, contact)
-                )
+            if date:
+                try:
+                    cursor.execute(
+                        """
+                        SELECT date, facility, time_slot, status
+                        FROM bookings
+                        WHERE date = %s AND (phone = %s OR LOWER(email) = LOWER(%s))
+                        ORDER BY time_slot ASC
+                        """,
+                        (date, contact, contact)
+                    )
+                except Exception:
+                    cursor.execute(
+                        """
+                        SELECT date, facility, time_slot, status
+                        FROM bookings
+                        WHERE date = %s AND phone = %s
+                        ORDER BY time_slot ASC
+                        """,
+                        (date, contact)
+                    )
+            else:
+                try:
+                    cursor.execute(
+                        """
+                        SELECT date, facility, time_slot, status
+                        FROM bookings
+                        WHERE phone = %s OR LOWER(email) = LOWER(%s)
+                        ORDER BY date DESC, time_slot ASC
+                        """,
+                        (contact, contact)
+                    )
+                except Exception:
+                    cursor.execute(
+                        """
+                        SELECT date, facility, time_slot, status
+                        FROM bookings
+                        WHERE phone = %s
+                        ORDER BY date DESC, time_slot ASC
+                        """,
+                        (contact,)
+                    )
             rows = cursor.fetchall()
             for r in rows:
                 results.append({
@@ -781,16 +815,20 @@ def request_cancel_booking():
 
 @app.route('/api/book', methods=['POST'])
 def book_slot():
-    data = request.json
-    date = data.get('date')
-    facility = data.get('facility')
-    time_slot = data.get('time_slot')
-    name = data.get('name')
-    phone = data.get('phone')
+    data = request.json or {}
+    date = (data.get('date') or '').strip()
+    facility = (data.get('facility') or '').strip()
+    time_slot = (data.get('time_slot') or '').strip()
+    name = (data.get('name') or '').strip()
+    phone = (data.get('phone') or '').strip()
     email = (data.get('email') or '').strip()
 
     if not all([date, facility, time_slot, name, phone]):
         return jsonify({'success': False, 'message': 'All fields are required!'}), 400
+
+    today_str = datetime.today().strftime('%Y-%m-%d')
+    if date < today_str:
+        return jsonify({'success': False, 'message': 'Cannot book past dates!'}), 400
 
     conn = get_db_connection()
     try:
