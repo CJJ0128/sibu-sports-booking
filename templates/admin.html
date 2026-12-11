@@ -129,10 +129,10 @@
                                 <button class="action-btn btn-reject" onclick="handleAction('{{ item.key }}', 'reject', {{ item.id }})">Reject</button>
                             {% elif item.status == 'maintenance' %}
                                 <span style="color: #991b1b; font-size: 0.85rem; font-weight: 600;">Maintenance Block</span>
-                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'reject', {{ item.id }})">Delete</button>
+                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'delete', {{ item.id }})">Delete</button>
                             {% else %}
                                 <span style="color: #94a3b8; font-size: 0.85rem;">Confirmed</span>
-                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'reject', {{ item.id }})">Delete</button>
+                                <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'delete', {{ item.id }})">Delete</button>
                             {% endif %}
                         </td>
                     </tr>
@@ -391,6 +391,8 @@
             const inputReason = prompt("Please enter the reason for rejecting this booking (will be sent via email to this customer):", "Slot already booked by an earlier request");
             if (inputReason === null) return;
             reason = inputReason.trim();
+        } else if (action === 'delete') {
+            if (!confirm("Are you sure you want to delete this record?")) return;
         } else {
             if (!confirm(`Are you sure you want to ${action} this booking?`)) return;
         }
