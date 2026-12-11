@@ -83,7 +83,7 @@
         .cancel-booking-btn:hover { background: #dc2626; }
         .status-badge { padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
         .status-badge.booked { background: #dcfce7; color: #166534; }
-        .status-badge.pending { background: #fef9c3; color: #854d0e; }
+        .status-badge.pending, .status-badge.cancel_pending { background: #fef9c3; color: #854d0e; }
         .status-badge.maintenance { background: #e2e8f0; color: #475569; }
 
         /* 新增：底部场馆信息样式 */
@@ -253,10 +253,11 @@
             lookupEmpty: "No booking records found for this date and contact.",
             statusBooked: "Booked",
             statusPending: "Pending Approval",
+            statusCancelPending: "Cancel Pending Approval",
             statusMaintenance: "Maintenance",
-            cancelBookingBtn: "Cancel Booking",
-            cancelConfirm: "Are you sure you want to cancel this booking?",
-            cancelSuccess: "Booking cancelled successfully!",
+            cancelBookingBtn: "Request Cancel",
+            cancelConfirm: "Submit a cancellation request for this booking? Admin approval is required.",
+            cancelSuccess: "Cancellation request submitted! Pending admin approval.",
             footerTagline: "Community Sports & Court Booking Centre, Sibu, Sarawak.",
             footerHoursLabel: "Hours:",
             footerContactLabel: "Contact:"
@@ -302,10 +303,11 @@
             lookupEmpty: "所选日期未查到该号码或邮箱的预约记录。",
             statusBooked: "已确认",
             statusPending: "待审核",
+            statusCancelPending: "取消待审核",
             statusMaintenance: "维护中",
-            cancelBookingBtn: "取消预约",
-            cancelConfirm: "确定要取消这条预约吗？",
-            cancelSuccess: "预约已成功取消！",
+            cancelBookingBtn: "申请取消",
+            cancelConfirm: "确定要提交取消预约申请吗？需等待管理员审核。",
+            cancelSuccess: "取消预约申请已提交，请等待管理员审核！",
             footerTagline: "砂拉越诗巫社区运动与场地预约中心。",
             footerHoursLabel: "营业时间：",
             footerContactLabel: "联系方式："
@@ -351,10 +353,11 @@
             lookupEmpty: "Tiada rekod tempahan ditemui untuk tarikh dan maklumat ini.",
             statusBooked: "Disahkan",
             statusPending: "Menunggu Kelulusan",
+            statusCancelPending: "Pembatalan Menunggu Kelulusan",
             statusMaintenance: "Penyelenggaraan",
-            cancelBookingBtn: "Batal Tempahan",
-            cancelConfirm: "Adakah anda pasti mahu membatalkan tempahan ini?",
-            cancelSuccess: "Tempahan berjaya dibatalkan!",
+            cancelBookingBtn: "Mohon Batal",
+            cancelConfirm: "Hantar permohonan pembatalan untuk tempahan ini? Kelulusan admin diperlukan.",
+            cancelSuccess: "Permohonan pembatalan dihantar! Menunggu kelulusan admin.",
             footerTagline: "Pusat Sukan & Tempahan Gelanggang Komuniti, Sibu, Sarawak.",
             footerHoursLabel: "Waktu Operasi:",
             footerContactLabel: "Hubungi:"
@@ -374,6 +377,7 @@
     function formatStatusBadgeText(status) {
         if (status === 'booked') return t('statusBooked');
         if (status === 'pending') return t('statusPending');
+        if (status === 'cancel_pending') return t('statusCancelPending');
         if (status === 'maintenance') return t('statusMaintenance');
         return status || '';
     }
@@ -474,7 +478,7 @@
                 let btnText = t('btnBook');
                 let clickAction = `openModal('${facility.replace(/'/g, "\\'")}', '${timeSlot}')`;
 
-                if (status === 'booked') {
+                if (status === 'booked' || status === 'cancel_pending') {
                     statusClass = 'booked';
                     btnText = t('btnOccupied');
                     clickAction = '';
@@ -559,7 +563,7 @@
                     document.getElementById('lookup-results').innerHTML = '';
                 }
             } else {
-                alert(t('errPrefix') + (data.message || 'Failed to cancel booking.'));
+                alert(t('errPrefix') + (data.message || 'Failed to submit cancellation request.'));
             }
         })
         .catch(err => console.error("Error cancelling booking:", err));
@@ -584,7 +588,7 @@
                     return;
                 }
                 data.bookings.forEach(item => {
-                    const badgeClass = ['booked', 'pending', 'maintenance'].includes(item.status) ? item.status : 'pending';
+                    const badgeClass = ['booked', 'pending', 'cancel_pending', 'maintenance'].includes(item.status) ? item.status : 'pending';
                     const canCancel = (item.status === 'booked' || item.status === 'pending');
                     const cancelBtnHtml = canCancel
                         ? `<button type="button" class="cancel-booking-btn" onclick="cancelCustomerBooking('${escapeJsStr(item.date)}', '${escapeJsStr(item.facility)}', '${escapeJsStr(item.time_slot)}')">${t('cancelBookingBtn')}</button>`
@@ -653,3 +657,4 @@
 </script>
 </body>
 </html>
+```[cite: 5]
