@@ -70,40 +70,41 @@ def get_sender_config(settings):
         active_email = active_acc.get('email', '')
     return accounts, active_email, active_acc
 
-# --- 智能预测性维护统计辅助函数（只读查询，带完整兜底）---
+# --- 智能预测性维护统计辅助函数（只统计“已过日期 date < today_str”的 booked 记录）---
 def get_predictive_maintenance_alerts(cursor, threshold_sessions=50):
     alerts = []
     today_date = datetime.today().date()
+    today_str = today_date.strftime('%Y-%m-%d')
     thirty_days_ago = (today_date - timedelta(days=30)).strftime('%Y-%m-%d')
 
     for f in facilities:
         fac_name = f['name']
         try:
-            # 查找该场地最近一次维护日期
+            # 查找该场地最近一次维护日期（仅算已过日期的维护记录）
             cursor.execute(
-                "SELECT MAX(date) AS last_maint FROM bookings WHERE facility = %s AND status = 'maintenance'",
-                (fac_name,)
+                "SELECT MAX(date) AS last_maint FROM bookings WHERE facility = %s AND status = 'maintenance' AND date < %s",
+                (fac_name, today_str)
             )
             maint_row = cursor.fetchone()
             last_maint = maint_row['last_maint'] if maint_row and maint_row.get('last_maint') else None
 
             if last_maint:
                 cursor.execute(
-                    "SELECT COUNT(*) AS cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date > %s",
-                    (fac_name, str(last_maint))
+                    "SELECT COUNT(*) AS cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date < %s AND date > %s",
+                    (fac_name, today_str, str(last_maint))
                 )
             else:
                 cursor.execute(
-                    "SELECT COUNT(*) AS cnt FROM bookings WHERE facility = %s AND status = 'booked'",
-                    (fac_name,)
+                    "SELECT COUNT(*) AS cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date < %s",
+                    (fac_name, today_str)
                 )
             cnt_row = cursor.fetchone()
             sessions_used = int(cnt_row['cnt']) if cnt_row and cnt_row.get('cnt') else 0
 
-            # 计算近 30 天使用速率，用于线性预测剩余天数
+            # 计算近 30 天已过日期的使用速率，用于线性预测剩余天数
             cursor.execute(
-                "SELECT COUNT(*) AS recent_cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date >= %s",
-                (fac_name, thirty_days_ago)
+                "SELECT COUNT(*) AS recent_cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date >= %s AND date < %s",
+                (fac_name, thirty_days_ago, today_str)
             )
             recent_row = cursor.fetchone()
             recent_cnt = int(recent_row['recent_cnt']) if recent_row and recent_row.get('recent_cnt') else 0
