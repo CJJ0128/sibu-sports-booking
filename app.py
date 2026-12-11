@@ -363,6 +363,17 @@ def admin_action():
                         )
                     conn.commit()
                     return jsonify({'success': True})
+
+                elif action == 'delete':
+                    if booking_id:
+                        cursor.execute("DELETE FROM bookings WHERE id = %s", (booking_id,))
+                    else:
+                        cursor.execute(
+                            "DELETE FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s",
+                            (date, facility, time_slot)
+                        )
+                    conn.commit()
+                    return jsonify({'success': True})
         finally:
             conn.close()
             
