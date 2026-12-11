@@ -55,6 +55,24 @@
         .filter-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
         .month-select { width: auto; padding: 8px 16px; border-radius: 10px; border: 1px solid #cbd5e1; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
         .export-btn { background: #059669; color: white; text-decoration: none; padding: 10px 20px; border-radius: 10px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
+
+        /* 智能预测性维护提醒卡片样式（纯追加） */
+        .pm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; margin-top: 15px; }
+        .pm-item { border: 1px solid #e2e8f0; border-radius: 14px; padding: 16px; background: #f8fafc; }
+        .pm-item.warning { background: #fffbeb; border-color: #fde68a; }
+        .pm-item.critical { background: #fef2f2; border-color: #fecaca; }
+        .pm-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .pm-pill { font-size: 0.72rem; font-weight: 700; padding: 3px 9px; border-radius: 999px; }
+        .pm-pill.healthy { background: #dcfce7; color: #166534; }
+        .pm-pill.warning { background: #fef3c7; color: #92400e; }
+        .pm-pill.critical { background: #fee2e2; color: #991b1b; }
+        .pm-bar-bg { width: 100%; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 10px 0; }
+        .pm-bar-fill { height: 100%; border-radius: 999px; transition: width 0.3s; }
+        .pm-bar-fill.healthy { background: #10b981; }
+        .pm-bar-fill.warning { background: #f59e0b; }
+        .pm-bar-fill.critical { background: #ef4444; }
+        .pm-quick-btn { margin-top: 10px; padding: 6px 12px; border: none; border-radius: 8px; background: #1e293b; color: white; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
+        .pm-quick-btn:hover { background: var(--accent); }
     </style>
 </head>
 <body>
@@ -84,6 +102,37 @@
             <!-- 【Future Work 3】数据报表导出按钮 -->
             <div>
                 <a href="/api/admin/export/csv" class="export-btn"><i class="fas fa-file-csv"></i> Export CSV Report</a>
+            </div>
+        </div>
+
+        <!-- 智能预测性维护提醒卡片（Usage Analysis 位置） -->
+        <div class="card">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div>
+                    <h3 style="margin: 0; color: #334155;"><i class="fas fa-robot" style="color: #3b82f6; margin-right: 8px;"></i>Smart Predictive Maintenance Alerts</h3>
+                    <p style="margin: 4px 0 0; color: #64748b; font-size: 0.85rem;">AI usage-rate forecasting since last maintenance (Threshold: 50 sessions / 100 hrs per court)</p>
+                </div>
+            </div>
+            <div class="pm-grid">
+                {% for pm in maintenance_alerts %}
+                <div class="pm-item {{ pm.level }}">
+                    <div class="pm-top">
+                        <strong>{{ pm.facility }}</strong>
+                        <span class="pm-pill {{ pm.level }}">{{ pm.status_label }}</span>
+                    </div>
+                    <div style="font-size: 0.85rem; color: #334155; font-weight: 600;">
+                        Used: {{ pm.sessions_used }} / {{ pm.threshold_sessions }} sessions ({{ pm.hours_used }} hrs)
+                    </div>
+                    <div class="pm-bar-bg">
+                        <div class="pm-bar-fill {{ pm.level }}" style="width: {{ pm.pct }}%;"></div>
+                    </div>
+                    <div style="font-size: 0.8rem; color: #475569; line-height: 1.4;">{{ pm.advice }}</div>
+                    <div style="font-size: 0.75rem; color: #64748b; margin-top: 6px;">Last Maintenance: {{ pm.last_maint }}</div>
+                    {% if pm.level in ['warning', 'critical'] %}
+                    <button type="button" class="pm-quick-btn" onclick="goToBlockCourt('{{ pm.facility }}')">Schedule Maintenance Block</button>
+                    {% endif %}
+                </div>
+                {% endfor %}
             </div>
         </div>
         
@@ -167,6 +216,30 @@
     <div id="blocking" class="page">
         <h1>Court Blocking & Maintenance</h1>
         <p style="color: #64748b;">Manually block specific courts for holidays, repairs, or maintenance.</p>
+
+        <!-- 智能预测性维护提醒卡片（Court Blocking 位置） -->
+        <div class="card">
+            <h3 style="margin: 0; color: #334155;"><i class="fas fa-robot" style="color: #3b82f6; margin-right: 8px;"></i>Smart Court Wear & Maintenance Forecast</h3>
+            <p style="margin: 4px 0 0; color: #64748b; font-size: 0.85rem;">Courts approaching or exceeding 50 booked sessions (100 hours) since last maintenance.</p>
+            <div class="pm-grid">
+                {% for pm in maintenance_alerts %}
+                <div class="pm-item {{ pm.level }}">
+                    <div class="pm-top">
+                        <strong>{{ pm.facility }}</strong>
+                        <span class="pm-pill {{ pm.level }}">{{ pm.status_label }}</span>
+                    </div>
+                    <div style="font-size: 0.85rem; color: #334155; font-weight: 600;">
+                        {{ pm.sessions_used }} / {{ pm.threshold_sessions }} sessions ({{ pm.pct }}%)
+                    </div>
+                    <div class="pm-bar-bg">
+                        <div class="pm-bar-fill {{ pm.level }}" style="width: {{ pm.pct }}%;"></div>
+                    </div>
+                    <div style="font-size: 0.8rem; color: #475569; line-height: 1.4;">{{ pm.advice }}</div>
+                    <button type="button" class="pm-quick-btn" onclick="prefillBlockFacility('{{ pm.facility }}')">Select Court Below</button>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
         
         <div class="card" style="max-width: 600px;">
             <div class="form-group">
@@ -405,6 +478,20 @@
         const targetNav = el || document.querySelector(`.nav-item[data-page="${id}"]`);
         if (targetNav) targetNav.classList.add('active');
         localStorage.setItem(ACTIVE_PAGE_KEY, id);
+    }
+
+    function prefillBlockFacility(facilityName) {
+        const sel = document.getElementById('blockFacility');
+        if (sel) sel.value = facilityName;
+        const reasonInput = document.getElementById('blockReason');
+        if (reasonInput && !reasonInput.value.trim()) {
+            reasonInput.value = 'Scheduled Preventive Maintenance';
+        }
+    }
+
+    function goToBlockCourt(facilityName) {
+        showPage('blocking');
+        prefillBlockFacility(facilityName);
     }
 
     function filterBookings() {
