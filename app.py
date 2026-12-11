@@ -284,34 +284,57 @@ def admin_action():
             with conn.cursor() as cursor:
                 if action == 'approve':
                     if booking_id:
-                        cursor.execute("SELECT email, date, facility, time_slot FROM bookings WHERE id = %s LIMIT 1", (booking_id,))
+                        cursor.execute("SELECT id, name, email, status, date, facility, time_slot FROM bookings WHERE id = %s LIMIT 1", (booking_id,))
                         rec = cursor.fetchone()
                         if not rec:
                             return jsonify({'success': False, 'message': 'Booking not found'}), 404
-                        cursor.execute("UPDATE bookings SET status = 'booked' WHERE id = %s", (booking_id,))
-                        conn.commit()
                         r_date = str(rec.get('date') or date)
                         r_fac = rec.get('facility') or facility
                         r_slot = rec.get('time_slot') or time_slot
                         target_email = (rec.get('email') or '').strip()
+
+                        if rec.get('status') == 'cancel_pending':
+                            cursor.execute("DELETE FROM bookings WHERE id = %s", (booking_id,))
+                            conn.commit()
+                            if target_email and '@' in target_email:
+                                send_notification_email(
+                                    target_email,
+                                    "Booking Cancellation Approved - MY Centre Sibu",
+                                    f"Hello {rec.get('name') or 'Customer'}, your cancellation request for {r_fac} on {r_date} at {r_slot} has been approved."
+                                )
+                            return jsonify({'success': True})
+
+                        cursor.execute("UPDATE bookings SET status = 'booked' WHERE id = %s", (booking_id,))
+                        conn.commit()
                     else:
+                        cursor.execute(
+                            "SELECT id, name, email, status, date, facility, time_slot FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s LIMIT 1",
+                            (date, facility, time_slot)
+                        )
+                        rec = cursor.fetchone()
+                        if not rec:
+                            return jsonify({'success': False, 'message': 'Booking not found'}), 404
+                        r_date = str(rec.get('date') or date)
+                        r_fac = rec.get('facility') or facility
+                        r_slot = rec.get('time_slot') or time_slot
+                        target_email = (rec.get('email') or '').strip()
+
+                        if rec.get('status') == 'cancel_pending':
+                            cursor.execute("DELETE FROM bookings WHERE id = %s", (rec['id'],))
+                            conn.commit()
+                            if target_email and '@' in target_email:
+                                send_notification_email(
+                                    target_email,
+                                    "Booking Cancellation Approved - MY Centre Sibu",
+                                    f"Hello {rec.get('name') or 'Customer'}, your cancellation request for {r_fac} on {r_date} at {r_slot} has been approved."
+                                )
+                            return jsonify({'success': True})
+
                         cursor.execute(
                             "UPDATE bookings SET status = 'booked' WHERE date = %s AND facility = %s AND time_slot = %s",
                             (date, facility, time_slot)
                         )
                         conn.commit()
-                        target_email = ""
-                        try:
-                            cursor.execute(
-                                "SELECT email FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s LIMIT 1",
-                                (date, facility, time_slot)
-                            )
-                            rec = cursor.fetchone()
-                            if rec and rec.get('email'):
-                                target_email = rec['email'].strip()
-                        except Exception as e:
-                            print("Lookup customer email note:", e)
-                        r_date, r_fac, r_slot = date, facility, time_slot
 
                     if target_email and '@' in target_email:
                         send_notification_email(target_email, "Booking Confirmed - MY Centre Sibu", f"Your booking for {r_fac} on {r_date} at {r_slot} has been approved.")
@@ -323,12 +346,25 @@ def admin_action():
                         rec = cursor.fetchone()
                         if not rec:
                             return jsonify({'success': False, 'message': 'Booking not found'}), 404
+                        cust_name = rec.get('name') or 'Customer'
+                        r_date = str(rec.get('date') or date)
+                        r_fac = rec.get('facility') or facility
+                        r_slot = rec.get('time_slot') or time_slot
+                        reason_line = f"\nReason: {reason}" if reason else ""
+
+                        if rec.get('status') == 'cancel_pending':
+                            cursor.execute("UPDATE bookings SET status = 'booked' WHERE id = %s", (booking_id,))
+                            conn.commit()
+                            if rec.get('email') and '@' in rec['email']:
+                                body = (
+                                    f"Hello {cust_name},\n\n"
+                                    f"Your cancellation request for {r_fac} on {r_date} at {r_slot} has been rejected.{reason_line}\n\n"
+                                    f"Your booking remains confirmed."
+                                )
+                                send_notification_email(rec['email'].strip(), "Cancellation Request Rejected - MY Centre Sibu", body)
+                            return jsonify({'success': True})
+
                         if rec.get('status') == 'pending' and rec.get('email') and '@' in rec['email']:
-                            cust_name = rec.get('name') or 'Customer'
-                            r_date = str(rec.get('date') or date)
-                            r_fac = rec.get('facility') or facility
-                            r_slot = rec.get('time_slot') or time_slot
-                            reason_line = f"\nReason: {reason}" if reason else ""
                             body = (
                                 f"Hello {cust_name},\n\n"
                                 f"Your booking request for {r_fac} on {r_date} at {r_slot} has been rejected.{reason_line}\n\n"
@@ -337,12 +373,29 @@ def admin_action():
                             send_notification_email(rec['email'].strip(), "Booking Rejected - MY Centre Sibu", body)
                         cursor.execute("DELETE FROM bookings WHERE id = %s", (booking_id,))
                     else:
+                        cursor.execute(
+                            "SELECT id, name, email, status, date, facility, time_slot FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s LIMIT 1",
+                            (date, facility, time_slot)
+                        )
+                        rec = cursor.fetchone()
+                        if rec and rec.get('status') == 'cancel_pending':
+                            cursor.execute("UPDATE bookings SET status = 'booked' WHERE id = %s", (rec['id'],))
+                            conn.commit()
+                            if rec.get('email') and '@' in rec['email']:
+                                cust_name = rec.get('name') or 'Customer'
+                                r_date = str(rec.get('date') or date)
+                                r_fac = rec.get('facility') or facility
+                                r_slot = rec.get('time_slot') or time_slot
+                                reason_line = f"\nReason: {reason}" if reason else ""
+                                body = (
+                                    f"Hello {cust_name},\n\n"
+                                    f"Your cancellation request for {r_fac} on {r_date} at {r_slot} has been rejected.{reason_line}\n\n"
+                                    f"Your booking remains confirmed."
+                                )
+                                send_notification_email(rec['email'].strip(), "Cancellation Request Rejected - MY Centre Sibu", body)
+                            return jsonify({'success': True})
+
                         try:
-                            cursor.execute(
-                                "SELECT name, email, status, date, facility, time_slot FROM bookings WHERE date = %s AND facility = %s AND time_slot = %s LIMIT 1",
-                                (date, facility, time_slot)
-                            )
-                            rec = cursor.fetchone()
                             if rec and rec.get('status') == 'pending' and rec.get('email') and '@' in rec['email']:
                                 cust_name = rec.get('name') or 'Customer'
                                 r_date = str(rec.get('date') or date)
@@ -666,6 +719,66 @@ def check_booking_status():
 
     return jsonify({'success': True, 'bookings': results})
 
+# --- 新增：顾客申请取消预订 API（需 Admin 审批）---
+@app.route('/api/booking/cancel', methods=['POST'])
+def request_cancel_booking():
+    data = request.json or {}
+    date = (data.get('date') or '').strip()
+    facility = (data.get('facility') or '').strip()
+    time_slot = (data.get('time_slot') or '').strip()
+    contact = (data.get('contact') or '').strip()
+
+    if not all([date, facility, time_slot]):
+        return jsonify({'success': False, 'message': 'Date, facility and time slot are required!'}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            if contact:
+                try:
+                    cursor.execute(
+                        """
+                        SELECT id, status FROM bookings
+                        WHERE date = %s AND facility = %s AND time_slot = %s
+                          AND (phone = %s OR LOWER(email) = LOWER(%s))
+                        LIMIT 1
+                        """,
+                        (date, facility, time_slot, contact, contact)
+                    )
+                except Exception:
+                    cursor.execute(
+                        """
+                        SELECT id, status FROM bookings
+                        WHERE date = %s AND facility = %s AND time_slot = %s
+                          AND phone = %s
+                        LIMIT 1
+                        """,
+                        (date, facility, time_slot, contact)
+                    )
+            else:
+                cursor.execute(
+                    """
+                    SELECT id, status FROM bookings
+                    WHERE date = %s AND facility = %s AND time_slot = %s
+                    LIMIT 1
+                    """,
+                    (date, facility, time_slot)
+                )
+
+            rec = cursor.fetchone()
+            if not rec:
+                return jsonify({'success': False, 'message': 'Booking not found'}), 404
+            if rec.get('status') == 'cancel_pending':
+                return jsonify({'success': False, 'message': 'Cancellation request is already pending approval'}), 400
+            if rec.get('status') not in ['booked', 'pending']:
+                return jsonify({'success': False, 'message': 'This booking cannot be cancelled'}), 400
+
+            cursor.execute("UPDATE bookings SET status = 'cancel_pending' WHERE id = %s", (rec['id'],))
+            conn.commit()
+            return jsonify({'success': True})
+    finally:
+        conn.close()
+
 @app.route('/api/book', methods=['POST'])
 def book_slot():
     data = request.json
@@ -687,7 +800,7 @@ def book_slot():
                 (date, facility, time_slot)
             )
             existing = cursor.fetchone()
-            if existing and existing['status'] in ['booked', 'pending', 'maintenance']:
+            if existing and existing['status'] in ['booked', 'pending', 'cancel_pending', 'maintenance']:
                 return jsonify({'success': False, 'message': 'Slot is no longer available!'}), 409
 
             try:
