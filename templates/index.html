@@ -13,6 +13,10 @@
         nav { background: white; padding: 20px 8%; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05); position: sticky; top: 0; z-index: 1000; }
         .logo { font-size: 1.5rem; font-weight: 800; color: var(--primary); letter-spacing: -1px; }
         .logo span { color: var(--accent); }
+        .nav-right { display: flex; align-items: center; gap: 12px; }
+        .lang-switcher { display: inline-flex; background: #f1f5f9; padding: 4px; border-radius: 8px; gap: 2px; }
+        .lang-btn { border: none; background: transparent; color: #475569; padding: 6px 10px; border-radius: 6px; font-size: 0.8rem; font-weight: 700; cursor: pointer; transition: 0.2s; }
+        .lang-btn.active { background: var(--accent); color: white; }
         .admin-btn { text-decoration: none; background: var(--primary); color: white; padding: 10px 20px; border-radius: 8px; font-weight: 600; font-size: 0.9rem; transition: 0.3s; }
         .admin-btn:hover { background: var(--accent); }
 
@@ -72,29 +76,36 @@
 
 <nav>
     <div class="logo">{{ settings.get('centre_name', 'MY Centre Sibu').split(' ')[0] }} {{ settings.get('centre_name', 'MY Centre Sibu').split(' ')[1] if ' ' in settings.get('centre_name', 'MY Centre Sibu') else '' }}<span> Sibu</span></div>
-    <a href="/login" class="admin-btn">Admin Portal</a>
+    <div class="nav-right">
+        <div class="lang-switcher">
+            <button type="button" id="btn-en" class="lang-btn active" onclick="setLanguage('en')">EN</button>
+            <button type="button" id="btn-zh" class="lang-btn" onclick="setLanguage('zh')">华文</button>
+            <button type="button" id="btn-ms" class="lang-btn" onclick="setLanguage('ms')">BM</button>
+        </div>
+        <a href="/login" class="admin-btn" id="admin-portal-btn">Admin Portal</a>
+    </div>
 </nav>
 
 <div class="hero">
-    <h1>Your Best Game Starts Here</h1>
-    <p>Welcome to <strong>{{ settings.get('centre_name', 'MY Centre Sibu') }}</strong>. Premium sports facilities for the community. Book your court in seconds and play today.</p>
+    <h1 id="hero-title">Your Best Game Starts Here</h1>
+    <p id="hero-desc">Welcome to <strong>{{ settings.get('centre_name', 'MY Centre Sibu') }}</strong>. Premium sports facilities for the community. Book your court in seconds and play today.</p>
 </div>
 
 <div class="features">
-    <div class="f-card"><i class="fas fa-bolt"></i><h3>Instant Booking</h3><p>No phone calls needed. Check and book live.</p></div>
-    <div class="f-card"><i class="fas fa-medal"></i><h3>Top Tier Courts</h3><p>Professional grade surfaces for all sports.</p></div>
-    <div class="f-card"><i class="fas fa-clock"></i><h3>{{ settings.get('opening_time', '08:00 AM') }} - {{ settings.get('closing_time', '10:00 PM') }}</h3><p>Extended hours to fit your busy schedule.</p></div>
+    <div class="f-card"><i class="fas fa-bolt"></i><h3 id="f1-title">Instant Booking</h3><p id="f1-desc">No phone calls needed. Check and book live.</p></div>
+    <div class="f-card"><i class="fas fa-medal"></i><h3 id="f2-title">Top Tier Courts</h3><p id="f2-desc">Professional grade surfaces for all sports.</p></div>
+    <div class="f-card"><i class="fas fa-clock"></i><h3>{{ settings.get('opening_time', '08:00 AM') }} - {{ settings.get('closing_time', '10:00 PM') }}</h3><p id="f3-desc">Extended hours to fit your busy schedule.</p></div>
 </div>
 
 <div class="container">
     <div class="section-title">
-        <h2>Live Availability</h2>
-        <p style="color: #64748b;">Select a date and click an available slot to reserve (Weekdays: RM 10/hr | Weekends: RM 15/hr, 2 Hours per slot)</p>
+        <h2 id="avail-title">Live Availability</h2>
+        <p id="avail-desc" style="color: #64748b;">Select a date and click an available slot to reserve (Weekdays: RM 10/hr | Weekends: RM 15/hr, 2 Hours per slot)</p>
     </div>
 
     <!-- 日期选择器 -->
     <div class="date-picker-wrapper">
-        <label for="booking-date" style="font-weight: 700; margin-right: 10px;">Select Date:</label>
+        <label for="booking-date" id="date-label" style="font-weight: 700; margin-right: 10px;">Select Date:</label>
         <input type="date" id="booking-date" onchange="fetchGridData()">
     </div>
 
@@ -102,7 +113,7 @@
         <table class="timetable">
             <thead>
                 <tr>
-                    <th>Time</th>
+                    <th id="th-time">Time</th>
                     {% for f in facilities %}
                         <th>{{ f.name }}</th>
                     {% endfor %}
@@ -116,14 +127,14 @@
 <!-- 预订确认弹窗 -->
 <div id="m" class="modal">
     <div class="modal-box">
-        <h3>Reserve This Slot</h3>
+        <h3 id="modal-title">Reserve This Slot</h3>
         <p id="info" style="color: #64748b; margin-bottom: 2px;"></p>
         <p id="facility-info" style="color: var(--accent); font-weight: 700; margin-top: 0; font-size: 1.1rem;"></p>
         
         <!-- 预订价格实时展示区域 -->
         <div class="price-display-box">
             <div>
-                <span style="font-size: 0.75rem; color: #64748b; font-weight: 600; display: block;">TOTAL PRICE (2 HRS)</span>
+                <span id="price-label" style="font-size: 0.75rem; color: #64748b; font-weight: 600; display: block;">TOTAL PRICE (2 HRS)</span>
                 <span id="rate-type-desc" style="font-size: 0.7rem; color: #94a3b8;">Standard Rate</span>
             </div>
             <div id="modal-price" class="price-tag">RM 20.00</div>
@@ -133,12 +144,167 @@
         <input type="email" id="cust-email" placeholder="Email Address (for booking confirmation)">
         <input type="tel" id="cust-phone" placeholder="Phone Number">
         
-        <button class="confirm-btn" onclick="submitBooking()">Book Now</button>
-        <button onclick="closeModal()" style="width:100%; background:none; border:none; color:#94a3b8; margin-top:10px; cursor:pointer;">Cancel</button>
+        <button class="confirm-btn" id="confirm-book-btn" onclick="submitBooking()">Book Now</button>
+        <button id="cancel-modal-btn" onclick="closeModal()" style="width:100%; background:none; border:none; color:#94a3b8; margin-top:10px; cursor:pointer;">Cancel</button>
     </div>
 </div>
 
 <script>
+    const centreName = {{ settings.get('centre_name', 'MY Centre Sibu') | tojson }};
+    const translations = {
+        en: {
+            adminPortal: "Admin Portal",
+            heroTitle: "Your Best Game Starts Here",
+            heroDesc: `Welcome to <strong>${centreName}</strong>. Premium sports facilities for the community. Book your court in seconds and play today.`,
+            f1Title: "Instant Booking",
+            f1Desc: "No phone calls needed. Check and book live.",
+            f2Title: "Top Tier Courts",
+            f2Desc: "Professional grade surfaces for all sports.",
+            f3Desc: "Extended hours to fit your busy schedule.",
+            availTitle: "Live Availability",
+            availDesc: "Select a date and click an available slot to reserve (Weekdays: RM 10/hr | Weekends: RM 15/hr, 2 Hours per slot)",
+            dateLabel: "Select Date:",
+            thTime: "Time",
+            btnBook: "BOOK",
+            btnOccupied: "OCCUPIED",
+            btnPending: "PENDING",
+            btnMaintenance: "MAINTENANCE",
+            modalTitle: "Reserve This Slot",
+            priceLabel: "TOTAL PRICE (2 HRS)",
+            weekendRate: "Weekend Rate (RM 15/hr)",
+            weekdayRate: "Weekday Rate (RM 10/hr)",
+            infoPrefix: "Date: ",
+            timePrefix: " | Time: ",
+            phName: "Full Name",
+            phEmail: "Email Address (for booking confirmation)",
+            phPhone: "Phone Number",
+            confirmBtn: "Book Now",
+            cancelBtn: "Cancel",
+            missingInfo: "Please fill in both Name and Phone Number.",
+            errPrefix: "Error: "
+        },
+        zh: {
+            adminPortal: "管理员后台",
+            heroTitle: "精彩运动，从这里开始",
+            heroDesc: `欢迎来到 <strong>${centreName}</strong>。为社区提供优质运动场地，几秒钟内即可在线预约，畅快开打。`,
+            f1Title: "即时在线预约",
+            f1Desc: "无需打电话查询，实时查看空场并在线预约。",
+            f2Title: "高标准运动场地",
+            f2Desc: "专业级运动地面，满足各类球类运动需求。",
+            f3Desc: "延长营业时间，灵活配合你的日常行程。",
+            availTitle: "实时场地预约表",
+            availDesc: "选择日期并点击可预约时段（工作日：RM 10/小时 | 周末：RM 15/小时，每时段 2 小时）",
+            dateLabel: "选择日期：",
+            thTime: "时段",
+            btnBook: "预约",
+            btnOccupied: "已订满",
+            btnPending: "待审核",
+            btnMaintenance: "维护中",
+            modalTitle: "确认预约时段",
+            priceLabel: "总费用（2 小时）",
+            weekendRate: "周末费率（RM 15/小时）",
+            weekdayRate: "工作日费率（RM 10/小时）",
+            infoPrefix: "日期：",
+            timePrefix: " | 时段：",
+            phName: "姓名",
+            phEmail: "电子邮箱（用于接收预约通知）",
+            phPhone: "手机号码",
+            confirmBtn: "立即预约",
+            cancelBtn: "取消",
+            missingInfo: "请填写姓名和手机号码。",
+            errPrefix: "错误："
+        },
+        ms: {
+            adminPortal: "Portal Admin",
+            heroTitle: "Permainan Terbaik Anda Bermula Di Sini",
+            heroDesc: `Selamat datang ke <strong>${centreName}</strong>. Kemudahan sukan berkualiti untuk komuniti. Tempah gelanggang anda dalam beberapa saat.`,
+            f1Title: "Tempahan Segera",
+            f1Desc: "Tidak perlu panggilan telefon. Semak dan tempah secara langsung.",
+            f2Title: "Gelanggang Berkualiti",
+            f2Desc: "Permukaan bertaraf profesional untuk pelbagai sukan.",
+            f3Desc: "Waktu operasi lanjutan yang sesuai dengan jadual anda.",
+            availTitle: "Ketersediaan Langsung",
+            availDesc: "Pilih tarikh dan klik slot tersedia untuk menempah (Hari Biasa: RM 10/jam | Hujung Minggu: RM 15/jam, 2 Jam setiap slot)",
+            dateLabel: "Pilih Tarikh:",
+            thTime: "Masa",
+            btnBook: "TEMPAH",
+            btnOccupied: "PENUH",
+            btnPending: "MENUNGGU",
+            btnMaintenance: "PENYELENGGARAAN",
+            modalTitle: "Tempah Slot Ini",
+            priceLabel: "JUMLAH HARGA (2 JAM)",
+            weekendRate: "Kadar Hujung Minggu (RM 15/jam)",
+            weekdayRate: "Kadar Hari Biasa (RM 10/jam)",
+            infoPrefix: "Tarikh: ",
+            timePrefix: " | Masa: ",
+            phName: "Nama Penuh",
+            phEmail: "Alamat E-mel (untuk pengesahan tempahan)",
+            phPhone: "Nombor Telefon",
+            confirmBtn: "Tempah Sekarang",
+            cancelBtn: "Batal",
+            missingInfo: "Sila isi Nama dan Nombor Telefon.",
+            errPrefix: "Ralat: "
+        }
+    };
+
+    let currentLang = localStorage.getItem('preferredLang') || 'en';
+    if (!translations[currentLang]) currentLang = 'en';
+
+    let lastGridData = null;
+    let isModalOpen = false;
+
+    function t(key) {
+        return (translations[currentLang] && translations[currentLang][key]) || translations.en[key] || key;
+    }
+
+    function applyLanguage() {
+        document.documentElement.lang = currentLang === 'zh' ? 'zh-CN' : (currentLang === 'ms' ? 'ms' : 'en');
+        document.getElementById('btn-en').classList.toggle('active', currentLang === 'en');
+        document.getElementById('btn-zh').classList.toggle('active', currentLang === 'zh');
+        document.getElementById('btn-ms').classList.toggle('active', currentLang === 'ms');
+
+        document.getElementById('admin-portal-btn').innerText = t('adminPortal');
+        document.getElementById('hero-title').innerText = t('heroTitle');
+        document.getElementById('hero-desc').innerHTML = t('heroDesc');
+        document.getElementById('f1-title').innerText = t('f1Title');
+        document.getElementById('f1-desc').innerText = t('f1Desc');
+        document.getElementById('f2-title').innerText = t('f2Title');
+        document.getElementById('f2-desc').innerText = t('f2Desc');
+        document.getElementById('f3-desc').innerText = t('f3Desc');
+        document.getElementById('avail-title').innerText = t('availTitle');
+        document.getElementById('avail-desc').innerText = t('availDesc');
+        document.getElementById('date-label').innerText = t('dateLabel');
+        document.getElementById('th-time').innerText = t('thTime');
+
+        document.getElementById('modal-title').innerText = t('modalTitle');
+        document.getElementById('price-label').innerText = t('priceLabel');
+        document.getElementById('cust-name').placeholder = t('phName');
+        document.getElementById('cust-email').placeholder = t('phEmail');
+        document.getElementById('cust-phone').placeholder = t('phPhone');
+        document.getElementById('confirm-book-btn').innerText = t('confirmBtn');
+        document.getElementById('cancel-modal-btn').innerText = t('cancelBtn');
+
+        if (isModalOpen && currentSelectedTime) {
+            const selectedDate = dateInput.value;
+            const dObj = new Date(selectedDate);
+            const dayOfWeek = dObj.getDay();
+            const isWeekend = (dayOfWeek === 0 || dayOfWeek === 6);
+            document.getElementById('info').innerText = t('infoPrefix') + selectedDate + t('timePrefix') + currentSelectedTime;
+            document.getElementById('rate-type-desc').innerText = isWeekend ? t('weekendRate') : t('weekdayRate');
+        }
+
+        if (lastGridData) {
+            renderGrid(lastGridData);
+        }
+    }
+
+    function setLanguage(lang) {
+        if (!translations[lang]) return;
+        currentLang = lang;
+        localStorage.setItem('preferredLang', lang);
+        applyLanguage();
+    }
+
     const dateInput = document.getElementById('booking-date');
     const todayStr = new Date().toISOString().split('T')[0];
     dateInput.min = todayStr;
@@ -158,6 +324,7 @@
         fetch(`/api/grid?date=${selectedDate}`)
             .then(res => res.json())
             .then(data => {
+                lastGridData = data.grid;
                 renderGrid(data.grid);
             })
             .catch(err => console.error("Error fetching grid data:", err));
@@ -173,20 +340,20 @@
             facilityNames.forEach(facility => {
                 const status = gridData[timeSlot][facility] || 'available';
                 let statusClass = 'available';
-                let btnText = 'BOOK';
+                let btnText = t('btnBook');
                 let clickAction = `openModal('${facility.replace(/'/g, "\\'")}', '${timeSlot}')`;
 
                 if (status === 'booked') {
                     statusClass = 'booked';
-                    btnText = 'OCCUPIED';
+                    btnText = t('btnOccupied');
                     clickAction = '';
                 } else if (status === 'pending') {
                     statusClass = 'pending';
-                    btnText = 'PENDING';
+                    btnText = t('btnPending');
                     clickAction = '';
                 } else if (status === 'maintenance') {
                     statusClass = 'maintenance';
-                    btnText = 'MAINTENANCE';
+                    btnText = t('btnMaintenance');
                     clickAction = '';
                 }
 
@@ -201,6 +368,7 @@
     function openModal(facility, timeSlot) {
         currentSelectedFacility = facility;
         currentSelectedTime = timeSlot;
+        isModalOpen = true;
         
         const selectedDate = dateInput.value;
 
@@ -210,10 +378,10 @@
         
         const hourlyRate = isWeekend ? 15 : 10;
         const totalPrice = hourlyRate * 2;
-        const rateDesc = isWeekend ? 'Weekend Rate (RM 15/hr)' : 'Weekday Rate (RM 10/hr)';
+        const rateDesc = isWeekend ? t('weekendRate') : t('weekdayRate');
 
         document.getElementById('facility-info').innerText = facility;
-        document.getElementById('info').innerText = "Date: " + selectedDate + " | Time: " + timeSlot;
+        document.getElementById('info').innerText = t('infoPrefix') + selectedDate + t('timePrefix') + timeSlot;
         
         document.getElementById('modal-price').innerText = `RM ${totalPrice}.00`;
         document.getElementById('rate-type-desc').innerText = rateDesc;
@@ -222,6 +390,7 @@
     }
 
     function closeModal() {
+        isModalOpen = false;
         document.getElementById('m').style.display = 'none';
         document.getElementById('cust-name').value = '';
         document.getElementById('cust-email').value = '';
@@ -234,7 +403,7 @@
         const phone = document.getElementById('cust-phone').value.trim();
 
         if (!name || !phone) {
-            alert("Please fill in both Name and Phone Number.");
+            alert(t('missingInfo'));
             return;
         }
 
@@ -259,13 +428,16 @@
                 closeModal();
                 fetchGridData();
             } else {
-                alert("Error: " + data.message);
+                alert(t('errPrefix') + data.message);
             }
         })
         .catch(err => console.error("Error submitting booking:", err));
     }
 
-    window.onload = fetchGridData;
+    window.onload = function() {
+        applyLanguage();
+        fetchGridData();
+    };
 </script>
 </body>
 </html>
