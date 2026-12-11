@@ -70,6 +70,104 @@ def get_sender_config(settings):
         active_email = active_acc.get('email', '')
     return accounts, active_email, active_acc
 
+# --- 智能预测性维护统计辅助函数（只读查询，带完整兜底）---
+def get_predictive_maintenance_alerts(cursor, threshold_sessions=50):
+    alerts = []
+    today_date = datetime.today().date()
+    thirty_days_ago = (today_date - timedelta(days=30)).strftime('%Y-%m-%d')
+
+    for f in facilities:
+        fac_name = f['name']
+        try:
+            # 查找该场地最近一次维护日期
+            cursor.execute(
+                "SELECT MAX(date) AS last_maint FROM bookings WHERE facility = %s AND status = 'maintenance'",
+                (fac_name,)
+            )
+            maint_row = cursor.fetchone()
+            last_maint = maint_row['last_maint'] if maint_row and maint_row.get('last_maint') else None
+
+            if last_maint:
+                cursor.execute(
+                    "SELECT COUNT(*) AS cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date > %s",
+                    (fac_name, str(last_maint))
+                )
+            else:
+                cursor.execute(
+                    "SELECT COUNT(*) AS cnt FROM bookings WHERE facility = %s AND status = 'booked'",
+                    (fac_name,)
+                )
+            cnt_row = cursor.fetchone()
+            sessions_used = int(cnt_row['cnt']) if cnt_row and cnt_row.get('cnt') else 0
+
+            # 计算近 30 天使用速率，用于线性预测剩余天数
+            cursor.execute(
+                "SELECT COUNT(*) AS recent_cnt FROM bookings WHERE facility = %s AND status = 'booked' AND date >= %s",
+                (fac_name, thirty_days_ago)
+            )
+            recent_row = cursor.fetchone()
+            recent_cnt = int(recent_row['recent_cnt']) if recent_row and recent_row.get('recent_cnt') else 0
+
+            hours_used = sessions_used * 2
+            threshold_hours = threshold_sessions * 2
+            pct = min(100, round((sessions_used / threshold_sessions) * 100)) if threshold_sessions > 0 else 0
+            remaining = max(0, threshold_sessions - sessions_used)
+
+            if remaining == 0:
+                est_days_text = "Due Now"
+            elif recent_cnt > 0:
+                daily_rate = recent_cnt / 30.0
+                est_days = max(1, round(remaining / daily_rate))
+                est_days_text = f"~{est_days} days left"
+            else:
+                est_days_text = "Low recent usage"
+
+            if sessions_used >= threshold_sessions:
+                level = "critical"
+                status_label = "Maintenance Due"
+                advice = f"Reached {sessions_used}/{threshold_sessions} sessions ({hours_used} hrs). Schedule court inspection & surface maintenance now."
+            elif pct >= 80:
+                level = "warning"
+                status_label = "Approaching Threshold"
+                advice = f"At {pct}% capacity ({remaining} sessions left, {est_days_text}). Plan preventive maintenance soon."
+            else:
+                level = "healthy"
+                status_label = "Good Condition"
+                advice = f"{remaining} sessions remaining before routine maintenance ({est_days_text})."
+
+            alerts.append({
+                'facility': fac_name,
+                'sessions_used': sessions_used,
+                'threshold_sessions': threshold_sessions,
+                'hours_used': hours_used,
+                'threshold_hours': threshold_hours,
+                'pct': pct,
+                'remaining': remaining,
+                'last_maint': str(last_maint) if last_maint else 'None recorded',
+                'est_days_text': est_days_text,
+                'level': level,
+                'status_label': status_label,
+                'advice': advice
+            })
+        except Exception as e:
+            print(f"Predictive maintenance note for {fac_name}:", e)
+            alerts.append({
+                'facility': fac_name,
+                'sessions_used': 0,
+                'threshold_sessions': threshold_sessions,
+                'hours_used': 0,
+                'threshold_hours': threshold_sessions * 2,
+                'pct': 0,
+                'remaining': threshold_sessions,
+                'last_maint': 'N/A',
+                'est_days_text': 'N/A',
+                'level': 'healthy',
+                'status_label': 'Good Condition',
+                'advice': 'Monitoring active court usage.'
+            })
+
+    return alerts
+
 # --- 自动化邮件通知辅助函数（通过 Brevo HTTPS API 发送，绕开 Render SMTP 端口限制）---
 def send_notification_email(to_email, subject, body_content):
     if not to_email or '@' not in to_email:
@@ -175,6 +273,7 @@ def admin():
     total_bookings = 0
     facility_stats = []
     time_stats = []
+    maintenance_alerts = []
     settings = get_settings()
     sender_accounts, active_sender_email, _ = get_sender_config(settings)
 
@@ -251,6 +350,13 @@ def admin():
                     'created_at': str(row['created_at'])
                 })
 
+            # 7. 智能预测性维护分析（只读统计，不影响原功能）
+            try:
+                threshold_val = int(settings.get('maintenance_threshold', 50))
+            except Exception:
+                threshold_val = 50
+            maintenance_alerts = get_predictive_maintenance_alerts(cursor, threshold_sessions=threshold_val)
+
     finally:
         conn.close()
 
@@ -262,6 +368,7 @@ def admin():
         total_bookings=total_bookings,
         facility_stats=facility_stats,
         time_stats=time_stats,
+        maintenance_alerts=maintenance_alerts,
         settings=settings,
         sender_accounts=sender_accounts,
         active_sender_email=active_sender_email,
