@@ -153,7 +153,7 @@
     <!-- 新增：顾客自助查询预订状态区块 -->
     <div class="status-lookup-box">
         <h3 id="lookup-title" style="margin: 0 0 6px;">Check My Booking Status</h3>
-        <p id="lookup-desc" style="margin: 0; color: #64748b; font-size: 0.9rem;">Enter your phone number or email to check your booking status for the selected date.</p>
+        <p id="lookup-desc" style="margin: 0; color: #64748b; font-size: 0.9rem;">Enter your phone number or email to check your booking status.</p>
         <div class="status-lookup-form">
             <input type="text" id="lookup-contact" placeholder="Phone Number or Email Address">
             <button type="button" class="lookup-btn" id="lookup-btn" onclick="checkBookingStatus()">Check Status</button>
@@ -204,7 +204,7 @@
         </div>
         <div class="footer-meta">
             <div><strong id="footer-hours-label">Hours:</strong> {{ settings.get('opening_time', '08:00 AM') }} - {{ settings.get('closing_time', '10:00 PM') }}</div>
-            <div><strong id="footer-contact-label">Contact:</strong> {{ settings.get('contact_phone') or settings.get('phone') or '+60 84-XXX XXXX' }} | {{ settings.get('notification_email') or 'chiajongjin@gmail.com' }}</div>
+            <div><strong id="footer-contact-label">Contact:</strong> {{ settings.get('contact_phone') or settings.get('phone') or '084311313' }} | {{ settings.get('notification_email') or 'chiajongjin@gmail.com' }}</div>
         </div>
     </div>
 </footer>
@@ -246,11 +246,11 @@
             bookedSuccess: "Booking request submitted successfully!",
             errPrefix: "Error: ",
             lookupTitle: "Check My Booking Status",
-            lookupDesc: "Enter your phone number or email to check your booking status for the selected date.",
+            lookupDesc: "Enter your phone number or email to check your booking status.",
             phLookup: "Phone Number or Email Address",
             lookupBtn: "Check Status",
             lookupMissing: "Please enter your phone number or email first.",
-            lookupEmpty: "No booking records found for this date and contact.",
+            lookupEmpty: "No booking records found for this phone number or email.",
             statusBooked: "Booked",
             statusPending: "Pending Approval",
             statusCancelPending: "Cancel Pending Approval",
@@ -296,11 +296,11 @@
             bookedSuccess: "预约申请已成功提交！",
             errPrefix: "错误：",
             lookupTitle: "查询我的预约状态",
-            lookupDesc: "输入你下单时填写的手机号码或邮箱，查询所选日期的预约状态。",
+            lookupDesc: "输入你下单时填写的手机号码或邮箱，查询你的预约状态。",
             phLookup: "手机号码或电子邮箱",
             lookupBtn: "查询状态",
             lookupMissing: "请先输入手机号码或电子邮箱。",
-            lookupEmpty: "所选日期未查到该号码或邮箱的预约记录。",
+            lookupEmpty: "未查到该号码或邮箱的预约记录。",
             statusBooked: "已确认",
             statusPending: "待审核",
             statusCancelPending: "取消待审核",
@@ -346,11 +346,11 @@
             bookedSuccess: "Permohonan tempahan berjaya dihantar!",
             errPrefix: "Ralat: ",
             lookupTitle: "Semak Status Tempahan Saya",
-            lookupDesc: "Masukkan nombor telefon atau e-mel untuk menyemak status tempahan pada tarikh yang dipilih.",
+            lookupDesc: "Masukkan nombor telefon atau e-mel untuk menyemak status tempahan anda.",
             phLookup: "Nombor Telefon atau Alamat E-mel",
             lookupBtn: "Semak Status",
             lookupMissing: "Sila masukkan nombor telefon atau e-mel dahulu.",
-            lookupEmpty: "Tiada rekod tempahan ditemui untuk tarikh dan maklumat ini.",
+            lookupEmpty: "Tiada rekod tempahan ditemui untuk nombor telefon atau e-mel ini.",
             statusBooked: "Disahkan",
             statusPending: "Menunggu Kelulusan",
             statusCancelPending: "Pembatalan Menunggu Kelulusan",
@@ -506,6 +506,11 @@
         isModalOpen = true;
         
         const selectedDate = dateInput.value;
+        if (selectedDate < todayStr) {
+            alert("Cannot book past dates!");
+            isModalOpen = false;
+            return;
+        }
 
         const dObj = new Date(selectedDate);
         const dayOfWeek = dObj.getDay();
@@ -571,7 +576,6 @@
 
     function checkBookingStatus() {
         const contact = document.getElementById('lookup-contact').value.trim();
-        const selectedDate = dateInput.value;
         const resultsEl = document.getElementById('lookup-results');
 
         if (!contact) {
@@ -579,7 +583,7 @@
             return;
         }
 
-        fetch(`/api/booking/status?date=${encodeURIComponent(selectedDate)}&contact=${encodeURIComponent(contact)}`)
+        fetch(`/api/booking/status?contact=${encodeURIComponent(contact)}`)
             .then(res => res.json())
             .then(data => {
                 resultsEl.innerHTML = '';
@@ -612,6 +616,11 @@
         const email = document.getElementById('cust-email').value.trim();
         const phone = document.getElementById('cust-phone').value.trim();
         const agreed = document.getElementById('agree-terms').checked;
+
+        if (dateInput.value < todayStr) {
+            alert("Cannot book past dates!");
+            return;
+        }
 
         if (!name || !phone) {
             alert(t('missingInfo'));
@@ -657,4 +666,4 @@
 </script>
 </body>
 </html>
-```[cite: 5]
+```[cite: 3, 4]
