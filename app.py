@@ -609,6 +609,52 @@ def get_grid_data():
 
     return jsonify({'date': date, 'grid': grid_matrix})
 
+# --- 新增：顾客自助查询预订状态 API ---
+@app.route('/api/booking/status', methods=['GET'])
+def check_booking_status():
+    contact = (request.args.get('contact') or '').strip()
+    date = (request.args.get('date') or datetime.today().strftime('%Y-%m-%d')).strip()
+
+    if not contact:
+        return jsonify({'success': False, 'message': 'Phone or email is required'}), 400
+
+    conn = get_db_connection()
+    results = []
+    try:
+        with conn.cursor() as cursor:
+            try:
+                cursor.execute(
+                    """
+                    SELECT date, facility, time_slot, status
+                    FROM bookings
+                    WHERE date = %s AND (phone = %s OR LOWER(email) = LOWER(%s))
+                    ORDER BY time_slot ASC
+                    """,
+                    (date, contact, contact)
+                )
+            except Exception:
+                cursor.execute(
+                    """
+                    SELECT date, facility, time_slot, status
+                    FROM bookings
+                    WHERE date = %s AND phone = %s
+                    ORDER BY time_slot ASC
+                    """,
+                    (date, contact)
+                )
+            rows = cursor.fetchall()
+            for r in rows:
+                results.append({
+                    'date': str(r['date']),
+                    'facility': r['facility'],
+                    'time_slot': r['time_slot'],
+                    'status': r['status']
+                })
+    finally:
+        conn.close()
+
+    return jsonify({'success': True, 'bookings': results})
+
 @app.route('/api/book', methods=['POST'])
 def book_slot():
     data = request.json
