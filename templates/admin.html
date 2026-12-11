@@ -46,6 +46,12 @@
         .member-form { display: flex; gap: 15px; margin-bottom: 25px; background: #f8fafc; padding: 20px; border-radius: 12px; align-items: flex-end; }
         .member-form .form-group { flex: 1; margin-bottom: 0; }
 
+        .booking-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 18px; background: #f8fafc; padding: 14px 16px; border-radius: 12px; }
+        .booking-toolbar input[type="text"] { flex: 1; min-width: 220px; width: auto; padding: 10px 14px; }
+        .booking-toolbar select { width: auto; min-width: 170px; padding: 10px 14px; font-weight: 600; }
+        .reset-filter-btn { padding: 10px 16px; border: 1px solid #cbd5e1; background: white; color: #475569; border-radius: 10px; font-weight: 600; cursor: pointer; }
+        .reset-filter-btn:hover { background: #f1f5f9; }
+
         .filter-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 15px; }
         .month-select { width: auto; padding: 8px 16px; border-radius: 10px; border: 1px solid #cbd5e1; font-weight: 600; font-size: 0.95rem; cursor: pointer; }
         .export-btn { background: #059669; color: white; text-decoration: none; padding: 10px 20px; border-radius: 10px; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; }
@@ -100,6 +106,17 @@
         <h1>Booking Management</h1>
         <p style="color: #64748b;">Review and confirm incoming facility reservations, including customer names and contact numbers.</p>
         <div class="card">
+            <div class="booking-toolbar">
+                <select id="bookingStatusFilter" onchange="filterBookings()">
+                    <option value="all">All Statuses</option>
+                    <option value="pending">Pending</option>
+                    <option value="cancel_pending">Cancel Pending</option>
+                    <option value="booked">Booked</option>
+                    <option value="maintenance">Maintenance</option>
+                </select>
+                <input type="text" id="bookingSearchInput" oninput="filterBookings()" placeholder="Search customer name, phone, facility, or date...">
+                <button type="button" class="reset-filter-btn" onclick="resetBookingFilters()">Reset</button>
+            </div>
             <table>
                 <thead>
                     <tr>
@@ -115,7 +132,7 @@
                 </thead>
                 <tbody>
                     {% for item in bookings %}
-                    <tr>
+                    <tr data-status="{{ item.status }}">
                         <td>{{ item.date }}</td>
                         <td><strong>{{ item.facility }}</strong></td>
                         <td>{{ item.time_slot }}</td>
@@ -388,6 +405,49 @@
         const targetNav = el || document.querySelector(`.nav-item[data-page="${id}"]`);
         if (targetNav) targetNav.classList.add('active');
         localStorage.setItem(ACTIVE_PAGE_KEY, id);
+    }
+
+    function filterBookings() {
+        const statusFilter = document.getElementById('bookingStatusFilter').value;
+        const query = document.getElementById('bookingSearchInput').value.trim().toLowerCase();
+        const tbody = document.querySelector('#bookings tbody');
+        if (!tbody) return;
+
+        const rows = Array.from(tbody.querySelectorAll('tr[data-status]'));
+        let visibleCount = 0;
+
+        rows.forEach(row => {
+            const rowStatus = row.getAttribute('data-status') || '';
+            const rowText = row.innerText.toLowerCase();
+            const matchStatus = (statusFilter === 'all') || (rowStatus === statusFilter);
+            const matchQuery = !query || rowText.includes(query);
+
+            if (matchStatus && matchQuery) {
+                row.style.display = '';
+                visibleCount++;
+            } else {
+                row.style.display = 'none';
+            }
+        });
+
+        let emptyRow = document.getElementById('bookingFilterEmptyRow');
+        if (rows.length > 0 && visibleCount === 0) {
+            if (!emptyRow) {
+                emptyRow = document.createElement('tr');
+                emptyRow.id = 'bookingFilterEmptyRow';
+                emptyRow.innerHTML = `<td colspan="8" style="text-align: center; color: #94a3b8; padding: 30px;">No matching booking records found.</td>`;
+                tbody.appendChild(emptyRow);
+            }
+            emptyRow.style.display = '';
+        } else if (emptyRow) {
+            emptyRow.style.display = 'none';
+        }
+    }
+
+    function resetBookingFilters() {
+        document.getElementById('bookingStatusFilter').value = 'all';
+        document.getElementById('bookingSearchInput').value = '';
+        filterBookings();
     }
 
     function handleAction(key, action, id) {
