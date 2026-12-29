@@ -269,6 +269,7 @@ def admin():
 
     conn = get_db_connection()
     booking_list = []
+    blocked_list = []
     member_list = []
     admin_list = []
     total_bookings = 0
@@ -304,6 +305,24 @@ def admin():
                     'phone': row['phone'],
                     'status': row['status'],
                     'price': f"RM {p_val:.2f}"
+                })
+
+            # 1b. Fetch active maintenance blocks for Court Blocking card list
+            cursor.execute("""
+                SELECT id, date, facility, time_slot, name, created_at
+                FROM bookings
+                WHERE status = 'maintenance'
+                ORDER BY date ASC, time_slot ASC, facility ASC
+            """)
+            block_rows = cursor.fetchall()
+            for b in block_rows:
+                blocked_list.append({
+                    'id': b['id'],
+                    'date': str(b['date']),
+                    'facility': b['facility'],
+                    'time_slot': b['time_slot'],
+                    'reason': b['name'] or 'Maintenance',
+                    'created_at': str(b['created_at'])
                 })
             
             # 2. Get total bookings count for Usage Analysis (only booked)
@@ -364,6 +383,7 @@ def admin():
     return render_template(
         'admin.html', 
         bookings=booking_list,
+        blocked_slots=blocked_list,
         members=member_list,
         admins=admin_list,
         total_bookings=total_bookings,
@@ -545,6 +565,87 @@ def admin_action():
             conn.close()
             
     return jsonify({'success': False, 'message': 'Booking not found'}), 404
+
+# --- 新增：管理员移动/改期已批准预订 API ---
+@app.route('/api/admin/move', methods=['POST'])
+def admin_move_booking():
+    auth_err = require_admin_json()
+    if auth_err:
+        return auth_err
+
+    data = request.json or {}
+    booking_id = data.get('id')
+    new_date = (data.get('date') or '').strip()
+    new_facility = (data.get('facility') or '').strip()
+    new_time_slot = (data.get('time_slot') or '').strip()
+
+    if not all([booking_id, new_date, new_facility, new_time_slot]):
+        return jsonify({'success': False, 'message': 'Booking ID, date, facility and time slot are required!'}), 400
+
+    today_str = datetime.today().strftime('%Y-%m-%d')
+    if new_date < today_str:
+        return jsonify({'success': False, 'message': 'Cannot move booking to a past date!'}), 400
+
+    conn = get_db_connection()
+    try:
+        with conn.cursor() as cursor:
+            try:
+                cursor.execute(
+                    "SELECT id, name, email, date, facility, time_slot, status FROM bookings WHERE id = %s LIMIT 1",
+                    (booking_id,)
+                )
+                rec = cursor.fetchone()
+            except Exception:
+                cursor.execute(
+                    "SELECT id, name, date, facility, time_slot, status FROM bookings WHERE id = %s LIMIT 1",
+                    (booking_id,)
+                )
+                rec = cursor.fetchone()
+
+            if not rec:
+                return jsonify({'success': False, 'message': 'Booking not found'}), 404
+
+            if rec.get('status') != 'booked':
+                return jsonify({'success': False, 'message': 'Only booked reservations can be moved!'}), 400
+
+            old_date = str(rec.get('date'))
+            old_facility = rec.get('facility')
+            old_slot = rec.get('time_slot')
+
+            if old_date == new_date and old_facility == new_facility and old_slot == new_time_slot:
+                return jsonify({'success': False, 'message': 'Target slot is the same as the current slot!'}), 400
+
+            cursor.execute(
+                """
+                SELECT id, status FROM bookings
+                WHERE date = %s AND facility = %s AND time_slot = %s
+                  AND status IN ('booked', 'pending', 'cancel_pending', 'maintenance')
+                  AND id != %s
+                LIMIT 1
+                """,
+                (new_date, new_facility, new_time_slot, booking_id)
+            )
+            conflict = cursor.fetchone()
+            if conflict:
+                return jsonify({'success': False, 'message': 'Target slot is already occupied or blocked!'}), 409
+
+            cursor.execute(
+                "UPDATE bookings SET date = %s, facility = %s, time_slot = %s WHERE id = %s",
+                (new_date, new_facility, new_time_slot, booking_id)
+            )
+            conn.commit()
+
+            target_email = (rec.get('email') or '').strip() if isinstance(rec, dict) else ''
+            if target_email and '@' in target_email:
+                send_notification_email(
+                    target_email,
+                    "Booking Rescheduled - MY Centre Sibu",
+                    f"Hello {rec.get('name') or 'Customer'}, your booking has been moved from {old_facility} ({old_date} {old_slot}) to {new_facility} ({new_date} {new_time_slot})."
+                )
+
+            return jsonify({'success': True, 'message': 'Booking moved successfully!'})
+    finally:
+        conn.close()
 
 # --- 【Future Work 1】管理员场地封锁/维护 API ---
 @app.route('/api/admin/block', methods=['POST'])
