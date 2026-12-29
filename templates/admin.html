@@ -35,6 +35,7 @@
         /* 审批与操作按钮 */
         .action-btn { padding: 6px 12px; border: none; border-radius: 6px; font-weight: 600; cursor: pointer; margin-right: 5px; }
         .btn-approve { background: #10b981; color: white; }
+        .btn-move { background: #3b82f6; color: white; }
         .btn-reject, .btn-delete { background: #f43f5e; color: white; }
 
         /* 设置页与表单输入 */
@@ -73,6 +74,17 @@
         .pm-bar-fill.critical { background: #ef4444; }
         .pm-quick-btn { margin-top: 10px; padding: 6px 12px; border: none; border-radius: 8px; background: #1e293b; color: white; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
         .pm-quick-btn:hover { background: var(--accent); }
+
+        /* 新增：已锁定格子卡片与改期弹窗 */
+        .block-card-item { border: 1px solid #fecaca; border-radius: 14px; padding: 16px; background: #fef2f2; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; }
+        .block-card-meta { font-size: 0.85rem; color: #334155; line-height: 1.5; }
+        .btn-unblock { width: 100%; padding: 8px 12px; border: none; border-radius: 8px; background: #059669; color: white; font-weight: 700; cursor: pointer; }
+        .btn-unblock:hover { background: #047857; }
+
+        .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 999; align-items: center; justify-content: center; }
+        .modal-backdrop.show { display: flex; }
+        .modal-box { background: white; width: 100%; max-width: 460px; border-radius: 18px; padding: 26px; box-shadow: 0 20px 40px rgba(0,0,0,0.2); }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
     </style>
 </head>
 <body>
@@ -198,6 +210,7 @@
                                 <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'delete', {{ item.id }})">Delete</button>
                             {% else %}
                                 <span style="color: #94a3b8; font-size: 0.85rem;">Confirmed</span>
+                                <button class="action-btn btn-move" onclick="openMoveModal({{ item.id }}, '{{ item.date }}', '{{ item.facility }}', '{{ item.time_slot }}', '{{ item.name }}')">Move</button>
                                 <button class="action-btn btn-delete" onclick="handleAction('{{ item.key }}', 'delete', {{ item.id }})">Delete</button>
                             {% endif %}
                         </td>
@@ -272,6 +285,32 @@
                 <input type="text" id="blockReason" value="Under Maintenance" placeholder="e.g. Under Maintenance / Closed for Holiday">
             </div>
             <button class="save-btn" onclick="submitBlockSlot()">Toggle Court Block / Unblock</button>
+        </div>
+
+        <!-- 新增：已锁定日期/时段卡片列表 + 一键 Unblock -->
+        <div class="card">
+            <h3 style="margin: 0; color: #334155;"><i class="fas fa-lock" style="color: #dc2626; margin-right: 8px;"></i>Currently Blocked Slots</h3>
+            <p style="margin: 4px 0 0; color: #64748b; font-size: 0.85rem;">Active maintenance blocks. Click Unblock below any card to reopen that date and time immediately.</p>
+            <div class="pm-grid">
+                {% for b in blocked_slots %}
+                <div class="block-card-item">
+                    <div>
+                        <div class="pm-top">
+                            <strong>{{ b.facility }}</strong>
+                            <span class="badge badge-maintenance">BLOCKED</span>
+                        </div>
+                        <div class="block-card-meta">
+                            <div><strong>Date:</strong> {{ b.date }}</div>
+                            <div><strong>Time Slot:</strong> {{ b.time_slot }}</div>
+                            <div><strong>Reason:</strong> {{ b.reason }}</div>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-unblock" onclick="unblockSlotCard('{{ b.date }}', '{{ b.facility }}', '{{ b.time_slot }}')">Unblock</button>
+                </div>
+                {% else %}
+                <p style="color: #94a3b8; margin: 10px 0 0;">No currently blocked slots.</p>
+                {% endfor %}
+            </div>
         </div>
     </div>
 
@@ -470,6 +509,44 @@
 
 </div>
 
+<!-- 新增：Move / Reschedule 弹窗 -->
+<div id="moveModal" class="modal-backdrop">
+    <div class="modal-box">
+        <h3 style="margin-top: 0; color: #1e293b;">Move / Reschedule Booking</h3>
+        <p id="moveCurrentInfo" style="color: #64748b; font-size: 0.88rem; margin-top: 0;"></p>
+        <input type="hidden" id="moveBookingId">
+        <div class="form-group">
+            <label>New Date</label>
+            <input type="date" id="moveDate">
+        </div>
+        <div class="form-group">
+            <label>New Facility</label>
+            <select id="moveFacility">
+                <option value="Badminton A">Badminton A</option>
+                <option value="Badminton B">Badminton B</option>
+                <option value="Badminton C">Badminton C</option>
+                <option value="Basketball">Basketball</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label>New Time Slot</label>
+            <select id="moveSlot">
+                <option value="08:00">08:00</option>
+                <option value="10:00">10:00</option>
+                <option value="12:00">12:00</option>
+                <option value="14:00">14:00</option>
+                <option value="16:00">16:00</option>
+                <option value="18:00">18:00</option>
+                <option value="20:00">20:00</option>
+            </select>
+        </div>
+        <div class="modal-actions">
+            <button type="button" class="reset-filter-btn" onclick="closeMoveModal()">Cancel</button>
+            <button type="button" class="save-btn" onclick="submitMoveBooking()">Confirm Move</button>
+        </div>
+    </div>
+</div>
+
 <script>
     const ACTIVE_PAGE_KEY = 'admin_current_page';
     document.getElementById('blockDate').value = new Date().toISOString().split('T')[0];
@@ -542,6 +619,47 @@
         filterBookings();
     }
 
+    function openMoveModal(id, date, facility, timeSlot, customerName) {
+        document.getElementById('moveBookingId').value = id;
+        document.getElementById('moveDate').value = date;
+        document.getElementById('moveFacility').value = facility;
+        document.getElementById('moveSlot').value = timeSlot;
+        document.getElementById('moveCurrentInfo').innerText = `Customer: ${customerName} | Current: ${date} · ${facility} · ${timeSlot}`;
+        document.getElementById('moveModal').classList.add('show');
+    }
+
+    function closeMoveModal() {
+        document.getElementById('moveModal').classList.remove('show');
+    }
+
+    function submitMoveBooking() {
+        const id = document.getElementById('moveBookingId').value;
+        const date = document.getElementById('moveDate').value;
+        const facility = document.getElementById('moveFacility').value;
+        const time_slot = document.getElementById('moveSlot').value;
+
+        if (!date) {
+            alert("Please select a new date!");
+            return;
+        }
+
+        fetch('/api/admin/move', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: id, date: date, facility: facility, time_slot: time_slot })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert(data.message || "Booking moved successfully!");
+                location.reload();
+            } else {
+                alert(data.message || "Failed to move booking");
+            }
+        })
+        .catch(err => console.error("Error:", err));
+    }
+
     function handleAction(key, action, id) {
         let reason = "";
         if (action === 'reject') {
@@ -591,6 +709,25 @@
                 location.reload();
             } else {
                 alert(data.message || "Failed to toggle block status");
+            }
+        })
+        .catch(err => console.error("Error:", err));
+    }
+
+    function unblockSlotCard(date, facility, timeSlot) {
+        if (!confirm(`Unblock ${facility} on ${date} at ${timeSlot}?`)) return;
+        fetch('/api/admin/block', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ date: date, facility: facility, time_slot: timeSlot, reason: 'Unblock' })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.success) {
+                alert(data.message || "Slot unblocked successfully!");
+                location.reload();
+            } else {
+                alert(data.message || "Failed to unblock slot");
             }
         })
         .catch(err => console.error("Error:", err));
@@ -857,4 +994,3 @@
 </script>
 </body>
 </html>
-
